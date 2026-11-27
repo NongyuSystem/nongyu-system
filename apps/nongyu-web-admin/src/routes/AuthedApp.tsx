@@ -7,6 +7,7 @@ import { DashboardPage } from "../pages/DashboardPage";
 import { HomeGreetingsPage } from "../pages/HomeGreetingsPage";
 import { LlmKeysPage } from "../pages/LlmKeysPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { OtaPage } from "../pages/OtaPage";
 import { RelatedSitesPage } from "../pages/RelatedSitesPage";
 import { UsersPage } from "../pages/UsersPage";
 import { WorkspacePage } from "../pages/WorkspacePage";
@@ -28,6 +29,7 @@ export default function AuthedApp() {
         <Route path={ROUTES.homeGreetings} element={<HomeGreetingsPage />} />
         <Route path={ROUTES.agentChatSuggestions} element={<AgentChatSuggestionsPage />} />
         <Route path={ROUTES.llmKeys} element={<LlmKeysPage />} />
+        <Route path={ROUTES.ota} element={<OtaPage />} />
         <Route path={ROUTES.relatedSites} element={<RelatedSitesPage />} />
         <Route path="/versions" element={<Navigate replace to={ROUTES.relatedSites} />} />
         <Route path="*" element={<NotFoundPage />} />

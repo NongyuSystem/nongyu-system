@@ -192,7 +192,6 @@ export function UserDetailDrawer({
               <Descriptions.Item label="班级">{displayText(detail.className)}</Descriptions.Item>
               <Descriptions.Item label="年级">{displayText(detail.grade)}</Descriptions.Item>
               <Descriptions.Item label="性别">{formatGender(detail.gender)}</Descriptions.Item>
-              <Descriptions.Item label="家乡">{displayText(detail.hometown)}</Descriptions.Item>
               <Descriptions.Item label="QQ">{displayText(detail.qq)}</Descriptions.Item>
             </Descriptions>
 

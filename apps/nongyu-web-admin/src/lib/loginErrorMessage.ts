@@ -17,7 +17,11 @@ export function getLoginErrorMessage(error: unknown): string {
     if (error.code === AUTH_ERROR_CODES.ACCOUNT_DISABLED) {
       return "账号已禁用";
     }
-    if (error.code === AUTH_ERROR_CODES.VALIDATION && error.serverMessage.includes("过于频繁")) {
+    // 限流：新错误码 42901；兼容历史 40001 + "过于频繁" 文案
+    if (
+      error.code === AUTH_ERROR_CODES.RATE_LIMITED ||
+      (error.code === AUTH_ERROR_CODES.VALIDATION && error.serverMessage.includes("过于频繁"))
+    ) {
       return "登录尝试过于频繁，请稍后再试";
     }
     if (error.code === AUTH_ERROR_CODES.VALIDATION) {

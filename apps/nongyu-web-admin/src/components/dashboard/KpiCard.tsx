@@ -1,4 +1,5 @@
-import { HolderOutlined } from "@ant-design/icons";
+import { HolderOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Button } from "antd";
 
 export function KpiCard({
   title,
@@ -8,6 +9,7 @@ export function KpiCard({
   loading,
   error,
   layoutEditable = true,
+  onRetry,
 }: {
   title: string;
   value: number | null;
@@ -18,6 +20,8 @@ export function KpiCard({
   error: string | null;
   /** 窄屏禁拖时隐藏手柄，避免误导 */
   layoutEditable?: boolean;
+  /** 只重试这一张卡依赖的数据；失败卡提供后可原地恢复 */
+  onRetry?: () => void;
 }) {
   return (
     <div className="ny-glass flex h-full min-h-0 flex-col rounded-2xl p-3.5">
@@ -36,7 +40,19 @@ export function KpiCard({
       </div>
       <div className="mt-2 flex flex-1 flex-col justify-center">
         {error ? (
-          <p className="text-[13px] text-amber-800">{error}</p>
+          <div className="flex flex-col items-start gap-1.5">
+            <p className="text-[13px] text-amber-800">{error}</p>
+            {onRetry ? (
+              <Button
+                className="dashboard-no-drag"
+                size="small"
+                icon={<ReloadOutlined />}
+                onClick={onRetry}
+              >
+                重试
+              </Button>
+            ) : null}
+          </div>
         ) : loading ? (
           <p className="text-[13px] text-muted">加载中…</p>
         ) : (

@@ -40,7 +40,6 @@ export type AdminUserDetail = {
   className: string | null;
   grade: string | null;
   gender: Gender;
-  hometown: string | null;
   campus: string | null;
   qq: string | null;
   role: UserRole;

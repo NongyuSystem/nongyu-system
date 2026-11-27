@@ -104,6 +104,69 @@ export type ActiveDaysRanking = {
   order: "asc" | "desc";
 };
 
+/** 壳版本区间：1 / 7 / 30 天（Track 原始事件保留 30 天） */
+export type ShellVersionRange = 1 | 7 | 30;
+
+/** 新壳（5.x 自研 OTA）/ 老壳（4.x Pushy）/ 版本形态不可识别 */
+export type ShellKind = "modern" | "legacy" | "unknown";
+
+export type ShellVersionItem = {
+  appVersion: string;
+  versionCode: number | null;
+  platform: string;
+  shell: ShellKind;
+  /** 无 device_id 上报，与 userCount 同值（1 用户 ≈ 1 设备） */
+  deviceCount: number;
+  userCount: number;
+  lastSeenAt: string | null;
+  /** 0–1 小数 */
+  share: number;
+};
+
+export type ShellVersionTotal = {
+  shell: ShellKind;
+  deviceCount: number;
+  share: number;
+};
+
+export type ShellVersions = {
+  days: ShellVersionRange;
+  from: string;
+  to: string;
+  totalDeviceCount: number;
+  items: ShellVersionItem[];
+  shellTotals: ShellVersionTotal[];
+};
+
+/**
+ * 大屏单路请求标识。
+ *
+ * 每一路各自成败：某一路失败只在依赖它的卡上显示错误，不再牵连同组其它卡
+ * （见 Spec「数据大屏」§4.5）。
+ */
+export type DashboardLoadKey =
+  | "overview"
+  | "growth"
+  | "distribution"
+  | "trackOverview"
+  | "screenViews"
+  | "screenDwell"
+  | "buttonClicks"
+  | "perfP50"
+  | "perfP95"
+  | "webVitalP50"
+  | "webVitalP95"
+  | "crashes"
+  | "dauTrend"
+  | "onlinePeakTrend"
+  | "shellVersions";
+
+/** 卡级错误：key 存在即该路失败 */
+export type DashboardErrors = Partial<Record<DashboardLoadKey, string>>;
+
+/** 卡级在途标记：用于首屏「加载中…」与卡片重试态 */
+export type DashboardPending = Partial<Record<DashboardLoadKey, boolean>>;
+
 export type GridBreakpoint = "lg" | "md" | "xs";
 
 export type GridItemLayout = {
@@ -123,5 +186,7 @@ export type DashboardPrefsV1 = {
   perfRange?: PerfRange;
   /** DAU / 在线峰值趋势共用区间；缺省视为 7d */
   trackTrendRange?: GrowthRange;
+  /** 壳版本分布卡区间；缺省视为 7 */
+  shellVersionRange?: ShellVersionRange;
   layouts: Partial<Record<GridBreakpoint, GridItemLayout[]>>;
 };

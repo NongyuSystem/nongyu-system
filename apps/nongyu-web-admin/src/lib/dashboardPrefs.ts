@@ -1,9 +1,16 @@
-import type { DashboardPrefsV1, GridItemLayout, GrowthRange, PerfRange } from "../types/dashboard";
+import type {
+  DashboardPrefsV1,
+  GridItemLayout,
+  GrowthRange,
+  PerfRange,
+  ShellVersionRange,
+} from "../types/dashboard";
 import { STORAGE_DASHBOARD_PREFS_KEY } from "./constants";
 import { DEFAULT_LAYOUTS, WIDGET_IDS, type GridBreakpoint, type WidgetId } from "./dashboardLayout";
 
 const GROWTH_RANGES: GrowthRange[] = ["7d", "30d", "90d", "180d", "365d"];
 const PERF_RANGES: PerfRange[] = ["1d", "7d", "30d"];
+const SHELL_RANGES: ShellVersionRange[] = [1, 7, 30];
 const BREAKPOINTS: GridBreakpoint[] = ["lg", "md", "xs"];
 
 function isGrowthRange(value: unknown): value is GrowthRange {
@@ -12,6 +19,10 @@ function isGrowthRange(value: unknown): value is GrowthRange {
 
 function isPerfRange(value: unknown): value is PerfRange {
   return typeof value === "string" && PERF_RANGES.includes(value as PerfRange);
+}
+
+function isShellVersionRange(value: unknown): value is ShellVersionRange {
+  return typeof value === "number" && SHELL_RANGES.includes(value as ShellVersionRange);
 }
 
 function isWidgetId(value: unknown): value is WidgetId {
@@ -70,6 +81,7 @@ export function defaultDashboardPrefs(): DashboardPrefsV1 {
     growthRange: "7d",
     perfRange: "1d",
     trackTrendRange: "7d",
+    shellVersionRange: 7,
     layouts: {
       lg: DEFAULT_LAYOUTS.lg,
       md: DEFAULT_LAYOUTS.md,
@@ -92,6 +104,9 @@ export function readDashboardPrefs(): DashboardPrefsV1 {
       growthRange: isGrowthRange(record.growthRange) ? record.growthRange : "7d",
       perfRange: isPerfRange(record.perfRange) ? record.perfRange : "1d",
       trackTrendRange: isGrowthRange(record.trackTrendRange) ? record.trackTrendRange : "7d",
+      shellVersionRange: isShellVersionRange(record.shellVersionRange)
+        ? record.shellVersionRange
+        : 7,
       layouts: sanitizeLayouts(record.layouts),
     };
   } catch {

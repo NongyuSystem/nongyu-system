@@ -1,4 +1,5 @@
-import { HolderOutlined } from "@ant-design/icons";
+import { HolderOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Button } from "antd";
 import type { ReactNode } from "react";
 
 export function ChartCard({
@@ -10,6 +11,7 @@ export function ChartCard({
   emptyText = "暂无数据",
   children,
   layoutEditable = true,
+  onRetry,
 }: {
   title: string;
   extra?: ReactNode;
@@ -20,6 +22,8 @@ export function ChartCard({
   children: ReactNode;
   /** 窄屏禁拖时隐藏手柄 */
   layoutEditable?: boolean;
+  /** 只重试这一张卡依赖的数据；失败卡提供后可原地恢复 */
+  onRetry?: () => void;
 }) {
   return (
     <div className="ny-glass flex h-full min-h-0 flex-col rounded-2xl p-3.5">
@@ -41,7 +45,19 @@ export function ChartCard({
       </div>
       <div className="min-h-0 flex-1">
         {error ? (
-          <p className="text-[13px] text-amber-800">{error}</p>
+          <div className="flex flex-col items-start gap-1.5">
+            <p className="text-[13px] text-amber-800">{error}</p>
+            {onRetry ? (
+              <Button
+                className="dashboard-no-drag"
+                size="small"
+                icon={<ReloadOutlined />}
+                onClick={onRetry}
+              >
+                重试
+              </Button>
+            ) : null}
+          </div>
         ) : loading ? (
           <p className="text-[13px] text-muted">加载中…</p>
         ) : empty ? (

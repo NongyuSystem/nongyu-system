@@ -15,6 +15,8 @@ export const WIDGET_IDS = [
   "chart-college",
   "chart-grade",
   "chart-device",
+  "chart-shell-versions",
+  "table-shell-versions",
   "chart-screen-views",
   "chart-screen-dwell",
   "chart-button-clicks",
@@ -68,6 +70,9 @@ export const DEFAULT_LAYOUTS: Record<GridBreakpoint, GridItemLayout[]> = {
     chart("chart-perf", 0, 36, 6, 5),
     chart("chart-web-vitals", 6, 36, 6, 7),
     table("table-crashes", 0, 43, 12, 5),
+    // 壳版本（新壳 5.x / 老壳 4.x）：默认放末行，可拖拽到任意位置并持久化
+    chart("chart-shell-versions", 0, 48, 4, 5),
+    table("table-shell-versions", 4, 48, 8, 5),
   ],
   md: [
     kpi("kpi-online", 0, 0, 4),
@@ -90,6 +95,8 @@ export const DEFAULT_LAYOUTS: Record<GridBreakpoint, GridItemLayout[]> = {
     chart("chart-perf", 0, 51, 8, 5),
     chart("chart-web-vitals", 0, 56, 8, 7),
     table("table-crashes", 0, 63, 8, 5),
+    chart("chart-shell-versions", 0, 68, 8, 5),
+    table("table-shell-versions", 0, 73, 8, 5),
   ],
   xs: [
     kpi("kpi-online", 0, 0, 4),
@@ -112,6 +119,8 @@ export const DEFAULT_LAYOUTS: Record<GridBreakpoint, GridItemLayout[]> = {
     chart("chart-perf", 0, 61, 4, 5),
     chart("chart-web-vitals", 0, 66, 4, 7),
     table("table-crashes", 0, 73, 4, 5),
+    chart("chart-shell-versions", 0, 78, 4, 5),
+    table("table-shell-versions", 0, 83, 4, 5),
   ],
 };
 

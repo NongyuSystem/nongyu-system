@@ -51,6 +51,9 @@ export function ActiveDaysRankingCard({ layoutEditable = true }: { layoutEditabl
       empty={!option}
       emptyText="暂无累计活跃数据"
       layoutEditable={layoutEditable}
+      onRetry={() => {
+        void load();
+      }}
       extra={
         <div className="flex items-center gap-2">
           <Select<ActiveDaysRankingLimit>

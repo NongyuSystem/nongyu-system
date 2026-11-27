@@ -1,6 +1,8 @@
 import type { EChartsOption } from "echarts";
 import type {
   DistKeyCount,
+  ShellKind,
+  ShellVersionTotal,
   TrackDimItem,
   TrackTrend,
   UserGrowth,
@@ -423,6 +425,71 @@ export function webVitalsOption(
         data: names.map((name) => p95Map.get(name) ?? 0),
         barMaxWidth: 18,
         itemStyle: { borderRadius: [8, 8, 0, 0] },
+      },
+    ],
+  };
+}
+
+/** 壳分组中文名；新壳 = 5.x 自研 OTA 壳，老壳 = 4.x Pushy 壳 */
+export const SHELL_LABEL: Record<ShellKind, string> = {
+  modern: "新壳",
+  legacy: "老壳",
+  unknown: "未知版本",
+};
+
+/** 壳分组专属色：均取自大屏既有色板，不新增色 */
+const SHELL_COLOR: Record<ShellKind, string> = {
+  modern: CHART_COLORS[0],
+  legacy: CHART_COLORS[2],
+  unknown: CHART_COLORS[3],
+};
+
+/**
+ * 壳版本分布环形图：按「新壳 / 老壳 / 未知」三片聚合，图例带人数与占比。
+ * 多版本在同一壳内合并，逐个版本明细见「壳版本明细」表卡。
+ */
+export function shellSharePieOption(
+  totals: ShellVersionTotal[] | null | undefined,
+  totalDeviceCount: number,
+): EChartsOption | null {
+  if (!totals || totals.length === 0 || totalDeviceCount <= 0) return null;
+  const data = totals.map((row) => ({
+    name: SHELL_LABEL[row.shell],
+    value: row.deviceCount,
+    itemStyle: { color: SHELL_COLOR[row.shell] },
+  }));
+  return {
+    color: CHART_COLORS,
+    tooltip: {
+      ...TOOLTIP,
+      trigger: "item",
+      formatter: (params: unknown) => {
+        const row = Array.isArray(params) ? params[0] : params;
+        const name = String(row?.name ?? "");
+        const value = typeof row?.value === "number" ? row.value : Number(row?.value ?? 0);
+        const percent = typeof row?.percent === "number" ? row.percent : 0;
+        return `${name}<br/>用户 ${value} 人 · 占比 ${percent}%`;
+      },
+    },
+    legend: { bottom: 0, textStyle: { color: "#424945" }, itemWidth: 10, itemHeight: 10 },
+    series: [
+      {
+        type: "pie",
+        radius: ["52%", "74%"],
+        center: ["50%", "42%"],
+        avoidLabelOverlap: true,
+        itemStyle: { borderRadius: 8, borderColor: "#fff", borderWidth: 2 },
+        label: {
+          color: "#424945",
+          fontSize: 11,
+          formatter: (params: unknown) => {
+            const row = Array.isArray(params) ? params[0] : params;
+            const percent = typeof row?.percent === "number" ? row.percent : 0;
+            return `${String(row?.name ?? "")} ${percent}%`;
+          },
+        },
+        labelLine: { length: 8, length2: 8 },
+        data,
       },
     ],
   };

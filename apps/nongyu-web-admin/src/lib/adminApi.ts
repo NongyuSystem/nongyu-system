@@ -3,6 +3,8 @@ import type { AdminLoginResult, AdminUser, LoginType } from "../types/auth";
 import type {
   DashboardOverview,
   GrowthRange,
+  ShellVersionRange,
+  ShellVersions,
   TrackCrashPage,
   TrackDims,
   TrackOverview,
@@ -51,6 +53,7 @@ import {
   ADMIN_DASHBOARD_ACTIVE_DAYS_RANKING_PATH,
   ADMIN_DASHBOARD_GROWTH_PATH,
   ADMIN_DASHBOARD_OVERVIEW_PATH,
+  ADMIN_DASHBOARD_SHELL_VERSIONS_PATH,
   ADMIN_HANDOFF_REDEEM_PATH,
   ADMIN_HOME_GREETINGS_PATH,
   ADMIN_LOGIN_PATH,
@@ -164,7 +167,7 @@ adminApi.interceptors.response.use(
   },
 );
 
-function unwrapData<T>(payload: unknown): T {
+export function unwrapData<T>(payload: unknown): T {
   if (!isEnvelope(payload) || payload.data === null) {
     throw new AdminApiError(AUTH_ERROR_CODES.INTERNAL, "服务异常，请稍后重试", 500);
   }
@@ -348,6 +351,15 @@ export async function fetchActiveDaysRanking(params: {
         order: params.order ?? "desc",
       },
     },
+  );
+  return unwrapData(response.data);
+}
+
+/** 壳版本分布（新壳 5.x / 老壳 4.x）：days 只支持 1 / 7 / 30 */
+export async function fetchShellVersions(days: ShellVersionRange): Promise<ShellVersions> {
+  const response = await adminApi.get<ApiEnvelope<ShellVersions>>(
+    ADMIN_DASHBOARD_SHELL_VERSIONS_PATH,
+    { params: { days } },
   );
   return unwrapData(response.data);
 }

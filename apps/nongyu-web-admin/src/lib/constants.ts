@@ -8,6 +8,7 @@ export const ROUTES = {
   agentChatSuggestions: "/agent-chat-suggestions",
   llmKeys: "/llm-keys",
   relatedSites: "/related-sites",
+  ota: "/ota",
 } as const;
 
 /** 相关网站外链 */
@@ -15,8 +16,6 @@ export const RELATED_SITE_ALIYUN_URL = "https://www.aliyun.com";
 export const RELATED_SITE_TENCENT_URL = "https://cloud.tencent.com";
 /** 农屿品牌官网（非川农教务站） */
 export const RELATED_SITE_NONGYU_URL = "http://101.43.34.229/";
-/** Pushy 热更 / 发版控制台（仅外链，不嵌入） */
-export const RELATED_SITE_PUSHY_URL = "https://pushy.reactnative.cn/";
 /** 农屿 monorepo 源码仓库 */
 export const RELATED_SITE_GITHUB_URL = "https://github.com/nongzhuan555/nongyu-system";
 
@@ -52,6 +51,7 @@ export const ADMIN_DASHBOARD_OVERVIEW_PATH = "/api/admin/dashboard/overview";
 export const ADMIN_DASHBOARD_GROWTH_PATH = "/api/admin/dashboard/user-growth";
 export const ADMIN_DASHBOARD_DISTRIBUTION_PATH = "/api/admin/dashboard/user-distribution";
 export const ADMIN_DASHBOARD_ACTIVE_DAYS_RANKING_PATH = "/api/admin/dashboard/active-days-ranking";
+export const ADMIN_DASHBOARD_SHELL_VERSIONS_PATH = "/api/admin/dashboard/shell-versions";
 export const ADMIN_TRACK_SAMPLE_RATE_PATH = "/api/admin/dashboard/track-sample-rate";
 export const ADMIN_TRACK_OVERVIEW_PATH = "/api/admin/track/overview";
 export const ADMIN_TRACK_DIMS_PATH = "/api/admin/track/dims";
@@ -63,6 +63,10 @@ export const ADMIN_LLM_KEYS_PATH = "/api/admin/llm/keys";
 export const ADMIN_LLM_CHAT_PREFIX = "/api/admin/llm/v1";
 export const ADMIN_HOME_GREETINGS_PATH = "/api/admin/home-greetings";
 export const ADMIN_AGENT_CHAT_SUGGESTIONS_PATH = "/api/admin/agent-chat-suggestions";
+/** 自建 OTA（hot-updater）管理端接口 */
+export const ADMIN_OTA_CHANNELS_PATH = "/api/admin/ota/channels";
+export const ADMIN_OTA_BUNDLES_PATH = "/api/admin/ota/bundles";
+export const ADMIN_OTA_RELEASES_PATH = "/api/admin/ota/releases";
 export const PLATFORM_LLM_MODEL = "glm-4.7-flash";
 
 export const STUDENT_NO_PATTERN = /^\d{9}$/;
@@ -71,9 +75,15 @@ export const DEFAULT_POST_PAGE_SIZE = 20;
 export const DEFAULT_LLM_KEY_PAGE_SIZE = 20;
 export const DEFAULT_HOME_GREETING_PAGE_SIZE = 20;
 export const DEFAULT_AGENT_CHAT_SUGGESTION_PAGE_SIZE = 20;
+/** OTA bundle 列表一页条数（keyset 分页，cursor 由后端返回） */
+export const DEFAULT_OTA_BUNDLE_LIMIT = 20;
+/** 原生壳默认通道，与 apps/nongyu-rn-app 的 @hot-updater/expo 插件参数一致 */
+export const OTA_DEFAULT_CHANNEL = "production";
 
 export const AUTH_ERROR_CODES = {
   VALIDATION: 40001,
+  /** 触发限流（与参数校验的 40001 分开，见 nongyu-node-server/src/lib/errors.ts） */
+  RATE_LIMITED: 42901,
   UNAUTHORIZED: 40101,
   TOKEN_INVALID: 40102,
   TOKEN_EXPIRED: 40103,

@@ -3,7 +3,6 @@ import {
   RELATED_SITE_ALIYUN_URL,
   RELATED_SITE_GITHUB_URL,
   RELATED_SITE_NONGYU_URL,
-  RELATED_SITE_PUSHY_URL,
   RELATED_SITE_TENCENT_URL,
 } from "../lib/constants";
 import { PageFrame } from "../components/layout/PageFrame";
@@ -12,7 +11,6 @@ const LINKS = [
   { name: "阿里云", url: RELATED_SITE_ALIYUN_URL, hint: "云资源与控制台" },
   { name: "腾讯云", url: RELATED_SITE_TENCENT_URL, hint: "云资源与控制台" },
   { name: "农屿官网", url: RELATED_SITE_NONGYU_URL, hint: "品牌官网实时预览" },
-  { name: "Pushy", url: RELATED_SITE_PUSHY_URL, hint: "App 热更与发版控制台" },
   {
     name: "GitHub",
     url: RELATED_SITE_GITHUB_URL,
@@ -21,14 +19,14 @@ const LINKS = [
 ] as const;
 
 /**
- * 相关网站：云厂商 / Pushy / GitHub 外链 + 农屿官网手机尺寸 iframe 预览
+ * 相关网站：云厂商 / GitHub 外链 + 农屿官网手机尺寸 iframe 预览
  * Spec：docs/nongyu-web-admin/specs/相关网站.md
  */
 export function RelatedSitesPage() {
   return (
     <PageFrame
       title="相关网站"
-      description="云厂商、农屿官网、Pushy 与 GitHub 便捷入口。农屿官网以下方手机框实时预览；若嵌入被拦截，请用外链打开。"
+      description="云厂商、农屿官网与 GitHub 便捷入口。农屿官网以下方手机框实时预览；若嵌入被拦截，请用外链打开。"
       bare
     >
       <div className="flex flex-col gap-8">

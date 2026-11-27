@@ -1,6 +1,7 @@
 import {
   ApiOutlined,
   BarChartOutlined,
+  CloudSyncOutlined,
   FileTextOutlined,
   GlobalOutlined,
   MessageOutlined,
@@ -56,6 +57,12 @@ const MODULES: ModuleCard[] = [
     title: "LLM Key 池",
     description: "代理密钥与失败记录",
     icon: <ApiOutlined />,
+  },
+  {
+    to: ROUTES.ota,
+    title: "热更新",
+    description: "OTA Bundle 发布与回滚",
+    icon: <CloudSyncOutlined />,
   },
   {
     to: ROUTES.relatedSites,

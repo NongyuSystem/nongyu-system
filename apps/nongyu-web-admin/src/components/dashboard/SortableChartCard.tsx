@@ -16,6 +16,8 @@ type SortableChartCardProps = {
   footer?: ReactNode;
   /** 与排序控件并排的额外操作 */
   extraBeforeSort?: ReactNode;
+  /** 只重试这一张卡依赖的数据 */
+  onRetry?: () => void;
 };
 
 /** 带默认降序切换的图表卡。 */
@@ -27,6 +29,7 @@ export function SortableChartCard({
   buildOption,
   footer,
   extraBeforeSort,
+  onRetry,
 }: SortableChartCardProps) {
   const [sortOrder, setSortOrder] = useState<ChartSortOrder>("desc");
   const option = buildOption(sortOrder);
@@ -37,6 +40,7 @@ export function SortableChartCard({
       error={error}
       empty={!option}
       layoutEditable={layoutEditable}
+      onRetry={onRetry}
       extra={
         <div className="flex items-center gap-2">
           {extraBeforeSort}

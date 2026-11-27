@@ -2,6 +2,7 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   BarChartOutlined,
+  CloudSyncOutlined,
   FileTextOutlined,
   GlobalOutlined,
   KeyOutlined,
@@ -48,6 +49,7 @@ const MENU_ITEMS: MenuProps["items"] = [
   { key: ROUTES.homeGreetings, icon: <MessageOutlined />, label: "首页问候" },
   { key: ROUTES.agentChatSuggestions, icon: <RobotOutlined />, label: "AI 建议" },
   { key: ROUTES.llmKeys, icon: <ApiOutlined />, label: "LLM Key 池" },
+  { key: ROUTES.ota, icon: <CloudSyncOutlined />, label: "热更新" },
   { key: ROUTES.relatedSites, icon: <GlobalOutlined />, label: "相关网站" },
 ];
 
