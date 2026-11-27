@@ -49,11 +49,8 @@ export function createApp() {
   warnUnsafeCorsInProduction(env);
   app.use(cors(buildCorsOptions(env)));
 
-  // 自建热更新：bundle 上传是「单请求带二进制（base64）」的，body 可达数十 MB，
-  // 必须在全局 2mb 解析器之前用单独的大限额解析器接管，否则会被 413 拦下。
-  if (env.OTA_ENABLED === "1") {
-  }
-
+  // 全局 JSON 解析限额 2mb。自建热更新的 bundle 上传不经过这里：它在
+  // modules/ota/storageRoutes.ts 内部用 multer 单独接收 multipart（200MB 限额）。
   app.use(express.json({ limit: "2mb" }));
 
   app.get(

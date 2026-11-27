@@ -1,4 +1,4 @@
-﻿import { readdir, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
@@ -46,7 +46,7 @@ export function createOtaStorageRouter(): Router {
 
   router.post("/upload", uploadMiddleware.single("file"), async (req, res, next) => {
     try {
-      // 该路由挂的是 express.raw()，req.body 是 Buffer；兼容两种载荷：
+      // 该路由由 multer 接收 multipart（字段 file），文件内容为 Buffer，兼容两种载荷：
       // 1) CLI 的 JSON：{ key, body: base64, contentType, contentLength }
       // 2) 原始二进制 + ?key= 或 x-ota-key 头
       const fileBuffer = (req as { file?: { buffer?: Buffer } }).file?.buffer;

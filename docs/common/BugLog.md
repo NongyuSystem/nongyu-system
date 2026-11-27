@@ -1126,3 +1126,10 @@
 - 另发现：该 `.env` 带 UTF-8 BOM，dotenv 解析首行键名可能带上 `\ufeff`（本次未导致故障，但属于隐患）
 - 修复：本地 `.env` 填入 `EXPO_PUBLIC_OTA_BASE_URL=https://8.137.82.17/api/app/ota` + 启用 `EXPO_PUBLIC_OTA_CHANNEL=production`，并按字节剥掉 BOM；重新发布 bundle（01a1979d…）
 - 经验：**打壳用 EAS env、发 OTA 用本地 .env，两处必须同步**；发布前建议先核对 `.env` 的 `EXPO_PUBLIC_OTA_*` 非空
+
+## 2026-11-27 · nongyu-node-server · OTA 大 body 解析器只留了个空 `if` 块
+
+- 现象：`src/app.ts` 里 `if (env.OTA_ENABLED === "1") { }` 是空实现，注释却写「必须在全局 2mb 解析器之前用单独的大限额解析器接管」；同时 `src/modules/ota/storageRoutes.ts` 的 `/upload` 注释写「该路由挂的是 express.raw()，req.body 是 Buffer」。两处注释都与实现相反，读代码会误判 OTA 上传的大 body 由谁接管
+- 根因：2026-11-01 排障第 5 条为修 busboy `Unexpected end of form`，删掉了 `app.use("/api/admin/ota/raw/upload", express.raw(...))`，`app.ts` 里预留的挂载点被留成空块、注释未同步；实际上传由 `storageRoutes.ts` 内的 `multer.memoryStorage()`（`limits.fileSize = 200MB`）接收 multipart，文件内容再兼容「JSON `{key,body:base64}`」与「裸二进制」两种载荷
+- 修复：删除 `app.ts` 的空 `if` 块，把注释改为「全局 JSON 限额 2mb，OTA 上传在 `modules/ota/storageRoutes.ts` 内用 multer 单独接管」；`storageRoutes.ts` 注释改为「由 multer 接收 multipart，文件内容兼容两种载荷」。纯死代码 + 注释清理，无行为变更；`pnpm exec oxlint .` 0 error
+- 教训：删掉一个中间件时，要连带清掉引用它的空挂载点与注释，否则后人会以为「这里本来就该有东西」
