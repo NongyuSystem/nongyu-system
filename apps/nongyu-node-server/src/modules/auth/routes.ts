@@ -1,8 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
+import { getEnv } from "../../config/env.js";
 import { asyncHandler } from "../../middlewares/common.js";
 import { requireAdminAuth, requireAppAuth } from "../../middlewares/auth.js";
-import { loginRateLimit } from "../../middlewares/rateLimit.js";
+import {
+  appBootstrapLoginRateLimit,
+  loginRateLimit,
+  passwordLoginRateLimit,
+} from "../../middlewares/rateLimit.js";
 import { ok } from "../../lib/response.js";
 import { findUserById } from "../users/repo.js";
 import { toAppUserProfile } from "../users/mapper.js";
@@ -13,6 +18,10 @@ import {
   appLogin,
   appLoginSchema,
   appLogout,
+  appPasswordLogin,
+  appPasswordLoginSchema,
+  appSetPassword,
+  appSetPasswordSchema,
   changeOwnAdminPassword,
   createAppHandoff,
   handoffRedeemSchema,
@@ -24,13 +33,52 @@ export const adminAuthRouter = Router();
 
 appAuthRouter.post(
   "/login",
-  loginRateLimit,
+  appBootstrapLoginRateLimit,
   asyncHandler(async (req, res) => {
     const body = appLoginSchema.parse(req.body);
     const data = await appLogin(body);
     ok(res, data);
   }),
 );
+
+/**
+ * 农屿自有登录（学号 + 农屿密码）—— 2026-11-01 起**默认停用**。
+ *
+ * 停用原因：/api/app/auth/login 只凭客户端档案签发身份，攻击者可自签 JWT 后
+ * 调用 /password 改掉任意学号的农屿密码（已实测复现）。
+ * 重新启用前提：服务端代验教务身份（proof ticket）落地后再打开开关。
+ * 详见 docs/versions/农屿自有登录-尝试记录与后续方案.md
+ */
+if (getEnv().FEATURE_APP_PASSWORD_LOGIN === "1") {
+  appAuthRouter.post(
+    "/login-password",
+    loginRateLimit,
+    passwordLoginRateLimit,
+    asyncHandler(async (req, res) => {
+      const body = appPasswordLoginSchema.parse(req.body);
+      const data = await appPasswordLogin(body);
+      ok(res, data);
+    }),
+  );
+
+  appAuthRouter.post(
+    "/password",
+    requireAppAuth,
+    asyncHandler(async (req, res) => {
+      const body = appSetPasswordSchema.parse(req.body);
+      const claims = req.appAuth!;
+      const data = await appSetPassword({
+        uid: claims.uid,
+        deviceId: claims.deviceId,
+        amr: claims.amr,
+        issuedAt: claims.issuedAt,
+        newPassword: body.newPassword,
+        oldPassword: body.oldPassword,
+      });
+      ok(res, data);
+    }),
+  );
+}
 
 appAuthRouter.post(
   "/logout",

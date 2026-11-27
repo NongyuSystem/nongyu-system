@@ -6,8 +6,16 @@ import { createLogger } from "../lib/logger.js";
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof ZodError) {
-    const message = err.issues[0]?.message ?? "参数校验失败";
+    // 指出**具体哪个字段**出了问题，避免客户端只看到 "Required" 无法自查
+    const issue = err.issues[0];
+    const path = issue?.path?.join(".") ?? "";
+    const reason = issue?.message ?? "参数校验失败";
+    const message = path ? `${path}: ${reason}` : reason;
     return fail(res, 400, ErrorCodes.VALIDATION, message);
+  }
+  // body 不是合法 JSON 时 body-parser 抛 SyntaxError（含 status/body 字段）
+  if (err instanceof SyntaxError && "body" in err) {
+    return fail(res, 400, ErrorCodes.VALIDATION, "请求体不是合法 JSON");
   }
   if (isAppError(err)) {
     return fail(res, err.httpStatus, err.code, err.message, err.data);

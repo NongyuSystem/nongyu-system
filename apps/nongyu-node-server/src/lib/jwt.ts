@@ -9,6 +9,16 @@ export type AppTokenClaims = {
   tokenVersion: number;
   typ: "app";
   deviceId: string;
+  /**
+   * 本次会话的认证方式：
+   * - `cas`：走川农统一认证（教务 CAS）签发；
+   * - `password`：用农屿密码登录签发。
+   *
+   * 修改农屿密码时，"统一认证"这一路只认 `cas` 且签发时间足够新的 token。
+   */
+  amr: "cas" | "password";
+  /** JWT 签发时间（秒级），用于判断"是否刚做过统一认证" */
+  issuedAt: number;
 };
 
 export type AdminTokenClaims = {
@@ -40,7 +50,9 @@ export function isSuperAdminStudentNo(studentNo: string): boolean {
   return studentNo === getSuperAdminStudentNo();
 }
 
-export async function signAppToken(claims: Omit<AppTokenClaims, "typ">): Promise<string> {
+export async function signAppToken(
+  claims: Omit<AppTokenClaims, "typ" | "issuedAt" | "amr"> & { amr?: "cas" | "password" },
+): Promise<string> {
   const env = getEnv();
   return new SignJWT({
     uid: claims.uid,
@@ -48,6 +60,7 @@ export async function signAppToken(claims: Omit<AppTokenClaims, "typ">): Promise
     tokenVersion: claims.tokenVersion,
     typ: "app",
     deviceId: claims.deviceId,
+    amr: claims.amr ?? "cas",
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -94,7 +107,10 @@ export async function verifyAppToken(token: string): Promise<AppTokenClaims> {
   if (!uid || !studentNo || !deviceId || Number.isNaN(tokenVersion)) {
     throw new AppError(ErrorCodes.TOKEN_INVALID, "Token 载荷不完整", 401);
   }
-  return { uid, studentNo, tokenVersion, typ: "app", deviceId };
+  // 兼容旧 token（无 amr 声明）：历史 token 都来自统一认证链路
+  const amr = payload.amr === "password" ? "password" : "cas";
+  const issuedAt = Number(payload.iat ?? 0);
+  return { uid, studentNo, tokenVersion, typ: "app", deviceId, amr, issuedAt };
 }
 
 export async function verifyAdminToken(token: string): Promise<AdminTokenClaims> {

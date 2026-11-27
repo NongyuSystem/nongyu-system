@@ -13,10 +13,13 @@ export type AppUserProfile = {
   className: string | null;
   grade: string | null;
   gender: 0 | 1 | 2;
-  hometown: string | null;
   campus: string | null;
   qq: string | null;
   role: 0 | 1 | 2;
+  /** 是否已设置农屿密码（**只暴露布尔**，不暴露哈希） */
+  hasAppPassword: boolean;
+  /** 农屿密码设置时间（ISO；未设置为 null） */
+  appPasswordSetAt: string | null;
   createdAt: string;
 };
 
@@ -30,10 +33,13 @@ export function toAppUserProfile(user: UserRow): AppUserProfile {
     className: user.class_name,
     grade: user.grade,
     gender: user.gender,
-    hometown: user.hometown,
     campus: user.campus,
     qq: user.qq,
     role: user.role,
+    hasAppPassword: !!user.user_password_hash,
+    appPasswordSetAt: user.user_password_set_at
+      ? toIsoUtcRequired(user.user_password_set_at)
+      : null,
     createdAt: toIsoUtcRequired(user.created_at),
   };
 }

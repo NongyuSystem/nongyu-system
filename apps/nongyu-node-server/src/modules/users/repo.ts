@@ -12,11 +12,14 @@ export type UserRow = {
   class_name: string | null;
   grade: string | null;
   gender: 0 | 1 | 2;
-  hometown: string | null;
   campus: string | null;
   qq: string | null;
   role: 0 | 1 | 2;
   admin_password_hash: string | null;
+  /** 农屿密码哈希（NULL = 未设置，不可用农屿密码登录） */
+  user_password_hash: string | null;
+  /** 农屿密码设置/变更时间 */
+  user_password_set_at: Date | null;
   status: 0 | 1;
   is_online: number;
   last_active_at: Date | null;
@@ -34,8 +37,8 @@ export type UserRow = {
   updated_at: Date;
 };
 
-const USER_COLS = `id, student_no, name, major, college, class_name, grade, gender, hometown, campus, qq,
-  role, admin_password_hash, status, is_online, last_active_at, active_days, active_day_bucket, last_login_at,
+const USER_COLS = `id, student_no, name, major, college, class_name, grade, gender, campus, qq,
+  role, admin_password_hash, user_password_hash, user_password_set_at, status, is_online, last_active_at, active_days, active_day_bucket, last_login_at,
   device_brand, device_model, device_os, current_device_id, token_version, created_at, updated_at`;
 
 /** 业务日变更时 active_days+1，并写入当日 bucket（SQL 片段，参数传两次 dateKey） */
@@ -71,7 +74,6 @@ export type InsertUserInput = {
   className: string | null;
   grade: string | null;
   gender: 0 | 1 | 2;
-  hometown: string | null;
   campus: string | null;
   qq: string | null;
   deviceId: string;
@@ -84,10 +86,10 @@ export async function insertUser(input: InsertUserInput, conn: PoolConnection): 
   const { dateKey } = businessDayUtcRange(getEnv().BUSINESS_TZ);
   const [result] = await conn.query<ResultSetHeader>(
     `INSERT INTO users (
-      student_no, name, major, college, class_name, grade, gender, hometown, campus, qq,
+      student_no, name, major, college, class_name, grade, gender, campus, qq,
       is_online, last_active_at, active_days, active_day_bucket, last_login_at,
       device_brand, device_model, device_os, current_device_id, token_version
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(3), 1, ?, UTC_TIMESTAMP(3), ?, ?, ?, ?, 1)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(3), 1, ?, UTC_TIMESTAMP(3), ?, ?, ?, ?, 1)`,
     [
       input.studentNo,
       input.name,
@@ -96,7 +98,6 @@ export async function insertUser(input: InsertUserInput, conn: PoolConnection): 
       input.className,
       input.grade,
       input.gender,
-      input.hometown,
       input.campus,
       input.qq,
       dateKey,
@@ -118,7 +119,6 @@ export async function updateUserOnAppLogin(
     className: string | null;
     grade: string | null;
     gender: 0 | 1 | 2;
-    hometown: string | null;
     campus: string | null;
     keepQq: string | null;
     deviceId: string;
@@ -137,7 +137,7 @@ export async function updateUserOnAppLogin(
   await conn.query(
     `UPDATE users SET
       name = ?, major = ?, college = ?, class_name = ?, grade = ?, gender = ?,
-      hometown = ?, campus = ?,
+      campus = ?,
       qq = ?,
       is_online = 1,
       last_active_at = UTC_TIMESTAMP(3),
@@ -154,7 +154,6 @@ export async function updateUserOnAppLogin(
       input.className,
       input.grade,
       input.gender,
-      input.hometown,
       input.campus,
       input.keepQq,
       dateKey,
@@ -345,6 +344,29 @@ export async function patchUserAdmin(
 
 export async function setAdminPasswordHash(id: number, hash: string): Promise<void> {
   await getPool().query(`UPDATE users SET admin_password_hash = ? WHERE id = ?`, [hash, id]);
+}
+
+/**
+ * 写入农屿密码哈希，并让**其它设备**的旧会话失效。
+ *
+ * 保留当前设备：调用方随后用返回的新 token_version 重新签一次 token 给本机。
+ * 这样"密码被改了但旧设备还留着长会话"的窗口就被关掉了。
+ *
+ * @returns 新的 token_version
+ */
+export async function setUserPasswordHash(id: number, hash: string): Promise<number> {
+  const pool = getPool();
+  await pool.query(
+    `UPDATE users SET user_password_hash = ?, user_password_set_at = CURRENT_TIMESTAMP(3),
+       token_version = token_version + 1, updated_at = CURRENT_TIMESTAMP(3)
+     WHERE id = ?`,
+    [hash, id],
+  );
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT token_version FROM users WHERE id = ? LIMIT 1`,
+    [id],
+  );
+  return Number(rows[0]?.token_version ?? 0);
 }
 
 export async function countUsers(): Promise<number> {
