@@ -346,3 +346,28 @@ export async function jiaowuLogin(user?: string, pwd?: string) {
     return { success: false, message };
   }
 }
+
+/**
+ * 统一身份认证（CAS）登录 —— 当前教务系统唯一可用的登录路径。
+ *
+ * 教务系统自 2026-10-23 起取消首页「账号 + 密码」登录，口令链路（`jiaowuLogin`）已失效。
+ * 现行链路：取图形验证码 → 用户读图输入 → CAS 换 service ticket → 回投教务建立 ASP 会话。
+ *
+ * 详见 `docs/nongyu-rn-app/tech/教务鉴权方案.md` §9，实现见 `./cas.ts`。
+ */
+export {
+  getJiaowuCaptcha,
+  jiaowuLoginByCas,
+  jiaowuLoginByPhone,
+  sendJiaowuSmsCode,
+  prepareJiaowuTransport,
+  loginWebVpnPortal,
+  WEBVPN_PORTAL_APPID,
+  type JiaowuCaptcha,
+  type JiaowuCaptchaResult,
+  type JiaowuCasLoginInput,
+  type JiaowuCasLoginResult,
+  type JiaowuPhoneLoginInput,
+  type JiaowuSendSmsInput,
+  type WebVpnPortalLoginResult,
+} from "./cas";

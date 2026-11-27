@@ -62,9 +62,13 @@ const SCORE_INFO_URL = "https://jiaowu.sicau.edu.cn/xuesheng/chengji/chengji/sea
  * const scores = await getScoreInfo();
  * // {
  * //   result: [],
- * //   success: false
+ * //   success: false,
+ * //   message: "未识别到成绩表格，可能是教务页面结构变更，请稍后重试"
  * // }
  * ```
+ *
+ * 注意：「表格存在但没有数据行」属于**成功但为空**（`success: true` + 空数组），
+ * 只有「完全找不到成绩表格」才是失败并带 message，两者不能混为一谈。
  */
 export const getScoreInfo = async () => {
   try {

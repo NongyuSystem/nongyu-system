@@ -23,13 +23,26 @@ export { resolveJiaowuUserAgent, setJiaowuUserAgent } from "./userAgent";
 // 错误与超时提示
 export {
   JIAOWU_CAMPUS_NETWORK_HINT,
+  JiaowuSessionExpiredError,
   isJiaowuTimeoutError,
+  isJiaowuSessionExpiredError,
   resolveJiaowuErrorMessage,
   jiaowuFailResult,
 } from "./errors";
 
 // 网页抓取
 export { fetchJiaowuHtml } from "./fetchJiaowuHtml";
+
+// 登录页识别（会话过期判定用）
+export { looksLikeLoginPage } from "./request";
+
+// WebVPN 传输模式（直连 / 经 webvpn 反向代理）
+export {
+  getJiaowuTransport,
+  setJiaowuTransport,
+  rewriteOutboundUrl,
+  type JiaowuTransportMode,
+} from "../webvpn/transport";
 
 // HTML 解析
 export * from "./html";

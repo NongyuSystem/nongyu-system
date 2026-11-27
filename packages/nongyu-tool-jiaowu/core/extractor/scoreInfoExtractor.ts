@@ -25,7 +25,18 @@ export interface ScoreItem {
 export interface ScoreResult {
   result: ScoreItem[]; // 成绩列表
   success: boolean; // 提取状态
+  /**
+   * 失败原因（仅 `success: false` 时给出，便于界面直接透出可读文案）。
+   *
+   * 语义约定：
+   * - 「表格存在但没有数据行」= 该学期确实没有成绩 → `{ success: true, result: [] }`
+   * - 「完全找不到成绩表格」= 页面结构变了或拿到的不是成绩页 → `success: false` + message
+   */
+  message?: string;
 }
+
+/** 找不到成绩表格时的用户可读原因 */
+const NO_SCORE_TABLE_MESSAGE = "未识别到成绩表格，可能是教务页面结构变更，请稍后重试";
 
 /**
  * 成绩信息提取器
@@ -46,18 +57,24 @@ export interface ScoreResult {
  * }
  */
 export const extractScoreInfo = (html: string): ScoreResult => {
-  // 基础内容校验
+  // 基础内容校验：空响应多半是没拿到页面，不能当成「没有成绩」
   if (!html || typeof html !== "string") {
-    return { result: [], success: false };
+    return { result: [], success: false, message: "成绩页面内容为空，无法解析" };
   }
 
   // 1. 定位目标成绩表格
   const tableHit = findScoreTable(html);
-  if (!tableHit || tableHit.grid.length < 2) {
-    return { result: [], success: false };
+  if (!tableHit) {
+    // 完全没有成绩表格：属于解析失败，必须给出明确原因
+    return { result: [], success: false, message: NO_SCORE_TABLE_MESSAGE };
   }
 
   const { grid } = tableHit;
+  if (grid.length < 2) {
+    // 表格存在但只有表头（无数据行）：语义上是「本学期没有成绩」，按成功 + 空数组返回
+    return { result: [], success: true };
+  }
+
   // 寻找包含有效文字的表头行
   const header = grid.find((row) => row.some((cell) => cell)) || [];
   // 识别列索引

@@ -11,8 +11,13 @@ import axios, {
 } from "axios";
 import { decodeGbk } from "./decode";
 import { getCookie, setCookie } from "./cookie";
-import { isJiaowuTimeoutError, resolveJiaowuErrorMessage } from "./errors";
+import {
+  JiaowuSessionExpiredError,
+  isJiaowuTimeoutError,
+  resolveJiaowuErrorMessage,
+} from "./errors";
 import { resolveJiaowuUserAgent } from "./userAgent";
+import { rewriteOutboundUrl } from "../webvpn/transport";
 
 /**
  * 教务网请求的通用 Headers
@@ -34,6 +39,9 @@ const service: AxiosInstance = axios.create({
   timeout: 20000,
   headers: COMMON_HEADERS,
   responseType: "arraybuffer", // 默认返回 arraybuffer 以便手动解码 GBK
+  // 教务会话依赖原生 Cookie 罐（RN 读不到 Set-Cookie）：
+  // withCredentials=false 时 RN 可能不发也不收 cookie，必须显式打开。
+  withCredentials: true,
 });
 
 /**
@@ -47,6 +55,15 @@ service.interceptors.request.use(
     // 登录请求已按浏览器抓包带 UA，不得覆盖
     if (!headerHas(config.headers, "User-Agent")) {
       config.headers.set("User-Agent", resolveJiaowuUserAgent());
+    }
+
+    // WebVPN 模式下把教务/auth 绝对地址改写成编码路径；直连模式是恒等函数。
+    // 改写前先记下真实目标：响应阶段判定「是否教务域」必须看它，不能看网关地址。
+    if (config.url) {
+      const extended = config as InternalAxiosRequestConfig & ExtendedAxiosRequestConfig;
+      // 重试时 config.url 已被改写过，保留第一次记下的真实目标
+      extended._targetUrl = extended._targetUrl ?? config.url;
+      config.url = rewriteOutboundUrl(config.url);
     }
 
     // 自动设置 Referer，许多 ASP 系统以此作为安全校验
@@ -73,6 +90,8 @@ export interface ExtendedAxiosRequestConfig extends AxiosRequestConfig {
   _retryCount?: number; // 当前重试次数
   _reloginAttempted?: boolean; // 是否已尝试过自动登录
   fullResponse?: boolean; // 是否返回完整的 AxiosResponse 对象
+  /** WebVPN 改写前的真实目标地址（判定教务域用；拦截器内部写入） */
+  _targetUrl?: string;
 }
 
 /**
@@ -121,6 +140,70 @@ function resolveAxiosUrl(config: AxiosRequestConfig): string {
   }
 }
 
+/** 教务系统与统一身份认证的主机（登录页判定只对这些域生效） */
+const JIAOWU_HOSTS = new Set(["jiaowu.sicau.edu.cn", "auth.sicau.edu.cn"]);
+
+/** 从绝对 URL 取主机名（去掉端口，小写）；相对路径返回空串 */
+function hostOfUrl(url: string): string {
+  const matched = /^https?:\/\/([^/?#]+)/i.exec(url);
+  if (!matched?.[1]) return "";
+  return matched[1].replace(/:\d+$/, "").toLowerCase();
+}
+
+/** 目标是否属于教务域（用改写前的 `_targetUrl` 判定） */
+function isJiaowuTargetUrl(url: string): boolean {
+  return JIAOWU_HOSTS.has(hostOfUrl(url));
+}
+
+/**
+ * 识别「登录页」HTML。
+ *
+ * 教务会话失效时，302 回登录页的响应体往往**不含**「登录超时」「账号验证失败」字样，
+ * 只看这两串会把登录页当成业务页，解析失败后被上层报成「获取失败」而不是「需重新登录」。
+ *
+ * 判据（任一命中即为登录页，与 `cas.ts` 的 `probeJiaowuSession` 口径一致）：
+ * 1. 含密码输入框 `type="password"`；
+ * 2. 含 `name="pwd"`（老教务登录表单）；
+ * 3. 含 `caslogin`（统一身份认证回跳入口）；
+ * 4. 含「统一身份认证」文案；
+ * 5. 极短（< 300 字符）且含 `<form`：裸登录表单页，正常业务页不会这么短。
+ */
+export function looksLikeLoginPage(body: string): boolean {
+  if (!body) return false;
+  if (/type\s*=\s*["']?password/i.test(body)) return true;
+  if (/name\s*=\s*["']?pwd/i.test(body)) return true;
+  if (/caslogin/i.test(body)) return true;
+  if (body.includes("统一身份认证")) return true;
+  return body.trim().length < 300 && /<form/i.test(body);
+}
+
+/**
+ * 该响应是否值得做「登录页」判定。
+ *
+ * 只判定**教务域**的 **HTML 文本**：JSON 接口（如 CAS 的 `/api/v1/cas/login`）
+ * 与图片 / 脚本 / 样式等静态资源一律跳过，否则正常 JSON 会被误判成登录页。
+ * 没有 content-type 时（RN 常见）按正文首字符兜底：`{` / `[` 开头的当 JSON 不看。
+ */
+function shouldInspectLoginPage(
+  config: ExtendedAxiosRequestConfig,
+  response: AxiosResponse,
+  body: string,
+): boolean {
+  const targetUrl = config._targetUrl ?? resolveAxiosUrl(config);
+  if (!isJiaowuTargetUrl(targetUrl)) return false;
+
+  const headers = response.headers as unknown as Record<string, unknown> | undefined;
+  const contentType = String(headers?.["content-type"] ?? "").toLowerCase();
+  if (contentType.includes("json")) return false;
+  if (/^(image|audio|video|font)\//.test(contentType)) return false;
+  if (contentType.includes("javascript") || contentType.includes("text/css")) return false;
+
+  const trimmed = body.trimStart();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return false;
+  return true;
+}
+
 /**
  * 从 config / error 组装一条结算事件
  */
@@ -165,6 +248,24 @@ export function attachJiaowuHttpLogger(onSettled: (event: JiaowuHttpLogEvent) =>
   jiaowuHttpLogger = onSettled;
 }
 
+/** 单次请求最多重试次数（不含首次） */
+const JIAOWU_MAX_RETRIES = 3;
+
+/**
+ * 是否值得重试：只认「没有响应」的网络错误 / 超时，且仅限 GET。
+ *
+ * - 4xx/5xx：服务器已经给了明确答复，重试只会放大压力且结果不变；
+ * - POST：登录 / 发码有副作用，重复提交可能触发风控或重复发码；
+ * - 主动取消（ERR_CANCELED）：重试等于无视调用方意图。
+ */
+function isRetryableJiaowuError(error: unknown, config: ExtendedAxiosRequestConfig): boolean {
+  if ((config.method ?? "get").toUpperCase() !== "GET") return false;
+  const axiosError = error as { response?: unknown; code?: string };
+  if (axiosError?.response) return false;
+  if (axiosError?.code === "ERR_CANCELED") return false;
+  return true;
+}
+
 /**
  * 响应拦截器
  * 1. 处理 GBK 解码
@@ -185,35 +286,33 @@ service.interceptors.response.use(
     }
 
     // 判断响应内容是否提示登录超时
-    if (decodedHtml.includes("登录超时") || decodedHtml.includes("账号验证失败")) {
-      if (!config._reloginAttempted) {
-        config._reloginAttempted = true;
-        console.log("检测到登录超时，尝试重新登录...");
+    // 另：WebVPN 模式下若被 302 回 webvpn 登录页，说明 wengine 票据已失效，
+    // 与教务会话失效同源处理（都需要用户重新登录）。
+    const finalUrl = String(
+      (response.request as { responseURL?: string } | undefined)?.responseURL ?? "",
+    );
+    const vpnTicketDead = finalUrl.startsWith("https://webvpn.sicau.edu.cn/login");
+    const legacyExpired = decodedHtml.includes("登录超时") || decodedHtml.includes("账号验证失败");
+    // 补一层「登录页特征」判定：302 回登录页的响应体不一定带上面两串文案。
+    // 只对教务域 HTML 生效（JSON / 静态资源不判定），避免误伤正常接口。
+    const loginPage =
+      !legacyExpired &&
+      !vpnTicketDead &&
+      shouldInspectLoginPage(config, response, decodedHtml) &&
+      looksLikeLoginPage(decodedHtml);
 
-        // 先清空现有 cookie，触发 jiaowuLogin 重新获取
-        setCookie("");
-
-        // 动态导入 jiaowuLogin 以解决循环依赖问题
-        const { jiaowuLogin } = await import("../login");
-        // 这里重新登录用的是全局变量里的学号密码，无需传参，所以jiaowuLogin成功后必须反填全局登录数据
-        const loginResult = await jiaowuLogin();
-
-        if (loginResult.success) {
-          console.log("重新登录成功，重新发起请求");
-          // 更新请求头中的 cookie
-          if (config.headers) {
-            config.headers["Cookie"] = getCookie();
-          }
-          // 重新发起刚刚失败的请求
-          return service(config);
-        } else {
-          console.error("重新登录失败");
-          return Promise.reject(new Error("登录超时且自动重新登录失败"));
-        }
-      } else {
-        // 已尝试过重新登录但依然超时，停止重试
-        return Promise.reject(new Error("登录超时且已尝试过重新登录"));
-      }
+    if (vpnTicketDead || legacyExpired || loginPage) {
+      // 失败路径诊断：只打判定结果与「有没有 cookie 字符串」，绝不打印 cookie 值本身
+      console.warn("[jiaowu] 响应判定为需重新登录", {
+        status: response.status,
+        isLoginPage: legacyExpired || loginPage || vpnTicketDead,
+        hasCookieString: !!getCookie(),
+        url: resolveAxiosUrl(config),
+      });
+      // 统一身份认证改造（2026-10-23）后，重新登录取票必须由用户看一次图形验证码，
+      // 已无法用本地密码静默重登：这里只清掉失效会话，把「需重新登录」抛给界面。
+      setCookie("");
+      return Promise.reject(new JiaowuSessionExpiredError());
     }
 
     return response;
@@ -221,10 +320,20 @@ service.interceptors.response.use(
   async (error) => {
     const config = error.config as ExtendedAxiosRequestConfig | undefined;
 
-    // 如果是网络错误或其他异常，且重试次数未达上限（默认3次），进行重试
-    if (config && (config._retryCount || 0) < 3) {
+    // 仅「网络错误 / 超时」重试：4xx/5xx 已有明确响应，重试不会改变结果；
+    // POST（登录、发码）有副作用，重复提交可能触发风控或重复发码，一律不重试。
+    if (
+      config &&
+      (config._retryCount || 0) < JIAOWU_MAX_RETRIES &&
+      isRetryableJiaowuError(error, config)
+    ) {
       config._retryCount = (config._retryCount || 0) + 1;
-      console.log(`网络错误或请求失败，正在进行第 ${config._retryCount} 次重试...`);
+      console.warn("[jiaowu] 网络错误，准备重试", {
+        status: null,
+        isLoginPage: false,
+        hasCookieString: !!getCookie(),
+        url: resolveAxiosUrl(config),
+      });
 
       // 延迟 1s 后重试
       await new Promise((resolve) => setTimeout(resolve, 1000));
