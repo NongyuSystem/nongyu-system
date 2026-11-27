@@ -34,14 +34,26 @@ import {
   appAgentChatSuggestionsRouter,
 } from "./modules/agent-chat-suggestion/routes.js";
 import { requireAppAuth } from "./middlewares/auth.js";
+import { otaAdminRawRouter, otaAdminRouter, otaClientRouter } from "./modules/ota/routes.js";
 
 export function createApp() {
   const env = getEnv();
   const app = express();
 
+  // 信任反向代理层数：不设置时 req.ip 恒为 nginx 的 127.0.0.1，
+  // 会让所有客户端共用同一限流额度（见 middlewares/rateLimit.ts 注释）。
+  const trustProxy = Number(env.TRUST_PROXY);
+  app.set("trust proxy", Number.isFinite(trustProxy) ? trustProxy : 1);
+
   app.use(requestIdMiddleware);
   warnUnsafeCorsInProduction(env);
   app.use(cors(buildCorsOptions(env)));
+
+  // 自建热更新：bundle 上传是「单请求带二进制（base64）」的，body 可达数十 MB，
+  // 必须在全局 2mb 解析器之前用单独的大限额解析器接管，否则会被 413 拦下。
+  if (env.OTA_ENABLED === "1") {
+  }
+
   app.use(express.json({ limit: "2mb" }));
 
   app.get(
@@ -84,6 +96,13 @@ export function createApp() {
   app.use("/api/admin/home-greetings", adminHomeGreetingsRouter);
   app.use("/api/admin/agent-chat-suggestions", adminAgentChatSuggestionsRouter);
   app.use("/api/internal/users", internalUsersRouter);
+
+  // 自建热更新：客户端走 /api/app/ota，CLI / 管理台走 /api/admin/ota
+  if (env.OTA_ENABLED === "1") {
+    app.use("/api/app/ota", otaClientRouter);
+    app.use("/api/admin/ota/raw", otaAdminRawRouter);
+    app.use("/api/admin/ota", otaAdminRouter);
+  }
 
   app.use(errorHandler);
   return app;

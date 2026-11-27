@@ -21,6 +21,28 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   /** 生产用 127.0.0.1，避免 3000 直接对公网 */
   LISTEN_HOST: z.string().min(1).default("0.0.0.0"),
+  /**
+   * 反向代理跳数（Express `trust proxy`）。
+   *
+   * 生产前面有 nginx，若不设置，`req.ip` 恒为 127.0.0.1，
+   * 所有客户端会共用一个限流桶（曾导致"登录尝试过于频繁"误伤全体用户）。
+   * 默认 1（信任最近一层代理，从 X-Forwarded-For 取真实客户端 IP）。
+   */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(3).default(1),
+  /**
+   * 农屿自有登录（学号 + 农屿密码）开关，**默认关闭**。
+   *
+   * 2026-11-01 撤下：当前 /login 无法验证统一认证，导致"自签 JWT 即可改任意学号密码"。
+   * 重新启用前必须先落地服务端代验教务身份（见 docs/versions/农屿自有登录-尝试记录与后续方案.md）。
+   * 置为 "1" 时挂载 /api/app/auth/login-password 与 /api/app/auth/password。
+   */
+  FEATURE_APP_PASSWORD_LOGIN: z.enum(["0", "1"]).default("0"),
+  /** 自建热更新开关：1 时挂载 /api/app/ota 与 /api/admin/ota；关闭时不初始化 hot-updater */
+  OTA_ENABLED: z.enum(["0", "1"]).default("0"),
+  /** bundle 文件落盘目录 */
+  OTA_STORAGE_DIR: z.string().min(1).default("/opt/nongyu-node/ota-storage"),
+  /** bundle 下载地址前缀（nginx 静态映射到 OTA_STORAGE_DIR） */
+  OTA_PUBLIC_BASE_URL: z.string().min(1).default("/ota"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   MYSQL_HOST: z.string().min(1),
   MYSQL_PORT: z.coerce.number().int().positive().default(3306),

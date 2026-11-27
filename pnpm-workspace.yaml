@@ -8,7 +8,6 @@ allowBuilds:
   better-sqlite3: true
   dtrace-provider: false
   esbuild: true
-  react-native-update: true
   sharp: true
 
 # 项目统一依赖版本管理，不区分开发时依赖和运行时依赖，也不区分是否是全局依赖
@@ -45,3 +44,33 @@ catalog:
   react-resizable: "^3.0.5" #
   "@types/react-grid-layout": "^1.3.5" #
   sqlite3-parser: "^0.7.1" #
+  # 自建 OTA（hot-updater）相关，见 docs/nongyu-rn-app/specs/自建OTA客户端接入.md
+  "@hot-updater/react-native": "^1.1.5" #
+  hot-updater: "^1.1.5" #
+  "@hot-updater/expo": "^1.1.5" #
+  "@hot-updater/standalone": "^1.1.5" #
+  "@hot-updater/server": "^1.1.5" #
+  "@hot-updater/plugin-core": "^1.1.5" #
+  # 统一身份认证响应体为 AES-128-CBC 加密；RN 无 node:crypto，用纯 JS 实现
+  crypto-js: "^4.2.0" #
+  "@types/crypto-js": "^4.2.2" #
+  # 自建 OTA 服务端：hot-updater 的 MySQL 访问层
+  kysely: "^0.28.5" #
+
+minimumReleaseAgeExclude:
+  - '@hot-updater/android-helper@1.1.5'
+  - '@hot-updater/apple-helper@1.1.5'
+  - '@hot-updater/bare@1.1.5'
+  - '@hot-updater/bsdiff@1.1.5'
+  - '@hot-updater/cli-tools@1.1.5'
+  - '@hot-updater/console@1.1.5'
+  - '@hot-updater/expo@1.1.5'
+  - '@hot-updater/plugin-api-keys@1.1.5'
+  - '@hot-updater/plugin-core@1.1.5'
+  - '@hot-updater/plugin-insights@1.1.5'
+  - '@hot-updater/plugin-remote-config@1.1.5'
+  - '@hot-updater/protocol@1.1.5'
+  - '@hot-updater/react-native@1.1.5'
+  - '@hot-updater/server@1.1.5'
+  - '@hot-updater/standalone@1.1.5'
+  - hot-updater@1.1.5
