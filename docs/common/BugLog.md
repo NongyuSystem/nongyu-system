@@ -1,5 +1,113 @@
 ---
 
+## 2026-11-23 · nongyu-node-server · 课程待办勾选完成必然 500（completed_at 未转 MySQL DATETIME）
+
+- **现象**：课程详情弹层里待办复选框勾不上；勾选后短暂显示完成又弹回。生产库 43 条待办 0 条 done，`updated_at` 全部等于 `created_at`。
+- **根因**：`course-ext/repo.ts` 的 `updateTodo()` 把客户端 ISO 字符串直接写进 `completed_at`（如 `2026-11-10T13:41:50.978Z`），MySQL DATETIME(3) 报 `ER_TRUNCATED_WRONG_VALUE`；接口被全局错误处理包成 50000「服务器内部错误」。客户端 `editTodo` 先写本地、失败入 outbox，随后 `pullCourseExt` 以远程 pending 覆盖本地，表现为勾选弹回。`insertTodo()` 有转换，只有更新路径漏了。
+- **修复**：`updateTodo()` 对 `completedAt` 做 `toDbDatetime()`，空串/null 统一写 NULL；与 `updatedAt` 同一套转换。
+- **验证**：修复前生产 API 实测带 `completedAt` 返回 500、生产日志给出 `Incorrect datetime value`；修复后用同格式 SQL 验证 `completed_at = 'YYYY-MM-DD HH:mm:ss.SSS'` 可正常写入（临时行已删除），`type-check` 通过。
+- **发布（2026-11-23）**：`scripts/deploy-nongyu-node.ps1 -SkipBuild` 上传 dist 并重启 `nongyu-node.service`；service `active`、`/health` 200。发布后生产 `PATCH /api/app/course-ext/todos/:id` 实测 **200**，`completed_at` 落库有值（临时行已删除）。
+
+---
+
+## 2026-11-23 · nongyu-rn-app · 周视图空格命中区错位：周末点不了 / 点周二默认周五
+
+- **现象**：同一个月多条反馈：周五晚、周六/周日部分空格点击无响应；点周二第二节，新增日程表单默认星期五；快速滑到某些周时整页只剩表头、没有任何卡片或可点空格。
+- **根因**（三处叠加）：
+  1. `WeekGrid` 对 `kind === "stack"` 的格子 `return null`，而 stack 卡片画在绝对定位层。flex 行跳过 null 后，后续空格 `Pressable` 整体左移，最后一列变成无热区死区 → 点不到 / 命中到后一天。
+  2. 周矩阵用 `center ± 2` 懒窗口，窗口外的周为 null，`WeekGrid` 只渲染表头，整周空白且不可点。
+  3. `buildWeekGridWithSchedules` 遇到日程起点落在连堂 `occupied` 行时直接 `continue`，日程在周视图里凭空消失，用户看到的就是「空格子里没有日程」。
+- **修复**：
+  1. stack 格在行内保留定宽占位 `View`（`pointerEvents="none"`），卡片仍由绝对层绘制；
+  2. `CourseScreen` 的 `ensureWeekWindow` 半径改为 `maxWeek`，一次构建全部周矩阵（maxWeek ≤ 25，成本可忽略）；
+  3. 日程起点是 occupied 时挂到该 stack 的 `primaryRow`，不再丢弃。
+- **验证**：`type-check` / `lint` 通过；纯函数校验「课程 1-4 节 + 日程 3-4 节」进入同一 stack（2 items）。占位与全周构建待真机逐列回归（重点周五晚、周六/周日全天）。
+
+---
+
+## 2026-11-23 · nongyu-rn-app · 升级后课表永远第 1 周、回到本周按钮消失（B3）—— 决定不修复，已撤销代码
+
+- **现象**：打开课表自动第 1 周；原来右侧「回到本周」按钮不见了。管理员在反馈墙回复让用户重设开学日期 9.7。
+- **根因**：旧版开学日存 AsyncStorage `APP_SEMESTER_START_DATE`，v5 只读 MMKV `course:semester_start_ms`，没有迁移；`semesterStartMs` 为 null → `currentWeekIndex = 0`，且 `showBackFab` 被 `Boolean(semesterStart)` 门控直接隐藏。
+- **决定**：产品确认不阻塞，用户可自行重新设置开学日期。**撤销**内置学期日历兜底、无开学日时的「设置开学日期」半圆入口、AsyncStorage 迁移模块与新原生依赖；恢复原行为。
+- **现状**：未设置开学日时仍显示第 1 周、回到本周按钮不显示；后续如要做真正迁移，需新原生 APK，另行排期。
+
+---
+
+## 2026-11-23 · nongyu-rn-app · 日程/备注输入框被键盘遮挡、光标自动前跳一格
+
+- **现象**：日程表单与课程详情 composer 调起键盘后输入框可能被盖住；中文输入时偶尔光标退一格，字符夹在中间。
+- **根因**：两个弹层都在 `BottomSheetScrollView` 里用原生 `TextInput`，没有 `BottomSheetTextInput` / `keyboardBehavior` / 键盘避让；同时文本用受控 `value`，每次按键整张 sheet 重渲，低端机/IME 合成期会出现「旧 value 回写 → 光标回退」。
+- **修复**：
+  1. `ScheduleFormSheet` 四个文本框与 `CourseDetailSheet` composer 全部改用 `BottomSheetTextInput`；
+  2. 两个 `BottomSheetModal` 增加 `keyboardBehavior="interactive"`、`android_keyboardInputMode="adjustResize"`、`enableBlurKeyboardOnGesture`；
+  3. 表单文本改为 ref + `defaultValue` 非受控，保存时读 ref；composer 同样非受控并在提交成功后 `clear()`；
+  4. `CourseScreen` 给 `ScheduleFormSheet` 按「编辑 id / 目标周-日-节」加 key，整张表单重建；内部输入框也用 formKey，切换目标时不残留上一次的星期/节次/文本。
+- **验证**：`type-check` / `lint` 通过；待 Android 真机中文 IME 回归（标题/地点/备注/周次四类输入）。
+
+---
+
+## 2026-11-23 · nongyu-rn-app · 课程详情备注/待办滚动卡顿
+
+- **现象**：课程卡片详情弹层上下滚动起手卡顿，长列表更明显（此前已记录过一次）。
+- **根因**：内层备注/待办列表在 `onTouchStart`/`onTouchEnd` 每次都 `setSheetScrollEnabled`，整张 sheet 在手指刚按下/抬起时重渲；内层 RNGH ScrollView 与外层 BottomSheetScrollView 嵌套抢手势。
+- **修复**：
+  1. 去掉 `onTouchStart` / `onTouchEnd`，只保留 `onScrollBeginDrag` / `onScrollEndDrag` / `onMomentumScrollEnd` 的锁/解锁；
+  2. 抽出 `NoteList` / `TodoList` 并用 `memo` 包裹，父级滚动状态变化不再重渲列表内容。
+- **验证**：`type-check` / `lint` 通过；需 Android 中低端机 + 10 条备注/待办实测帧率，若仍卡再考虑去掉嵌套滚动或改 RNGH 手势方案。
+
+---
+
+## 2026-11-23 · nongyu-rn-app · 课表反馈修复 production OTA 发布
+
+- **发布**：`scripts/ota-release.ps1 -Channel production -Platform android`，releaseId `01a208f0-b36d-7364-87bc-aa5dee9828b4`，target 5.1.0，rollout 100%，message `fix(course): empty-cell hit area, weekend taps, todo toggle, keyboard & scroll`。
+- **验证**：`/api/app/ota/release-catalogs/app-version/android/cHJvZHVjdGlvbg/5.1.0` 返回 200，新 release 在 catalog 首位。
+- **范围**：B1 服务端已在上一轮发布；本次 OTA 包含 B2/B4/B5 + 空格子/空白周修复；**B3 已撤销，不在本次包内**。未新增原生模块，5.1.0 壳可直接 OTA。
+
+---
+
+## 2026-11-17 · nongyu-web-admin · 数据大屏图表频繁「数据获取失败」，要刷新很多次才全部正常
+
+- **现象**：进入数据大屏后成片卡片显示「网络异常，请稍后重试」/「埋点指标暂不可用」；反复点刷新才能凑齐所有图表，且每次失败的卡不固定。
+- **根因**（四层叠加，任一层都会放大下一次失败）：
+  1. **前端全有或全无**：`DashboardPage` 把整组埋点 11 路请求塞进一个 `Promise.all`（本库 3 路同理），任一 reject 就置位 `trackError`，而 11 张卡共用这一个 error 字段（`ChartCard` 里 error 优先级高于 data）→ 一路抖动、整片变红。
+  2. **一次性爆发 + 无重试**：进页面/每 60s 静默刷新都是 15~16 路同发；axios 无重试，`!response`（超时/连接被断/被浏览器中断）直接落到「网络异常，请稍后重试」。浏览器 HTTP/1.1 同源仅 6 连接，nginx `/api` 又是 `limit_req 10r/s burst=30`。
+  3. **Track 端完全串行**：现网 Track 是 Node + 单个 `better-sqlite3` 同步连接（`store/sqlite/db.ts`），admin 查询在事件循环里逐个执行；11 路重查询只能排队。
+  4. **上游超时过紧 + 最重的一路是新加的**：`trackClient` 的 `AbortSignal.timeout(5000)`；队尾请求一旦累计超 5s 就返回 `TRACK_UNAVAILABLE`。`shell-versions`（7~30 天 events 的 `GROUP BY user_id` + 回表 JOIN）是最近加入的第 11 路，正是把整组拖过 5s 的那一路。
+- **修复（本期只动前端）**：
+  1. 新增 `lib/dashboardRequest.ts`：`createRequestLimit`（信号量，在途上限 4）+ `withTransientRetry`（网络中断/超时、`50000/42901/50201/50301`、HTTP 429/5xx 最多再试 2 次，指数退避+抖动，单路预算 12s；鉴权/校验类不重试）+ `runKeyedTask`（限并发 → 重试 → 只回填自己那一路）。
+  2. `DashboardPage` 改为「15 路 key 逐路 settle」：`errors` / `pending` 按 `DashboardLoadKey` 分键，`buildTask(key)` 单路取数（区间参数读 `prefsRef`）；`persistPrefs` 同步刷新 `prefsRef`，避免切区间后立刻用旧值。
+  3. `DashboardGrid` 卡级映射（`cardState`）：每张卡只取自己那几路的 error/pending；「加载中…」只在该卡还没有数据时出现，刷新/重试期间保留旧数据不闪烁。
+  4. `ChartCard`/`KpiCard`/`SortableChartCard` 增加 `onRetry`：失败卡上给「重试」，点它**只重试该卡依赖的那几路**（补齐 Spec §4.5 早已要求但一直没实现的重试）。
+  5. Spec `docs/nongyu-web-admin/specs/数据大屏.md` §4.5 锁定：卡级失败隔离、失败卡重试、瞬态重试策略、在途上限 4。
+- **验证**：`pnpm --filter nongyu-web-admin type-check` / `lint` 全绿；限并发/重试逻辑用一次性脚本跑通（并发峰值 4、瞬态错 3 次内恢复、校验错不重试、一路抛错不堵后续）。
+- **发布（2026-11-17 20:07）**：`scripts/deploy-nongyu-web.ps1 -SkipBuild -AdminOnly` 覆盖 `/var/www/admin` + `nginx -t && reload`。bundle 哈希 `index-CUaOIeH2.js` → `index-D9JFcB9j.js`、`AuthedApp-Z7PzrZJC.js` → `AuthedApp-CgW4yWZ0.js`（大屏代码在 AuthedApp chunk）；现网 `/admin/index.html` 返回 200 且引用新哈希，`Cache-Control: no-cache`（普通刷新即生效，不用清缓存）。
+- **后续（本期未做，建议排期）**：① `trackClient` 上游超时 5s → 12s；② node-server 给大屏聚合加 15~30s 短 TTL 缓存，从源头消掉并发风暴；③ `shellVersions` 把「窗口内最后一条事件的版本」落到 `user_presence`/日聚合，避免每次扫 30 天 events。
+
+---
+
+## 2026-11-02 · nongyu-rn-app / nongyu-tool-jiaowu · 教务子页（成绩/排名/考试/进度/培养方案）永远不发请求
+
+- **现象**：RN 客户端教务子页一直停在骨架屏，一个请求都没发出；教务会话失效时又只报「获取失败」，页面上没有「重新登录教务」入口。
+- **根因**：
+  1. `useJiaowuQuery` 用「MMKV 里有没有 ASP Cookie 字符串」当 `enabled` 开关。RN 的 XHR 读不到 `Set-Cookie`，CAS 成功时 `cookie` 是空串，`jiaowuSession` 又只在 cookie 非空时写 MMKV → 门控恒为 false。真实会话在**原生 Cookie 罐**（`withCredentials: true`），根本不依赖这个字符串。
+  2. `core/utils/request.ts` 只把「登录超时」「账号验证失败」两串当会话过期；302 回登录页若不含这两串就被当成业务页 → 解析失败 → 用户看到「获取失败」而不是「需重新登录」。
+  3. `JiaowuPageShell` 里 `loading` 优先于 `error`，门控为 false 时页面永远停在骨架屏，没有任何重登入口。
+- **修复**：
+  1. 门控只看「已登录 + 未被标记过期」，不再读 cookie 字符串；`useJiaowuQuery` 返回 `isGated` / `gatedReason`，页壳优先渲染「重新登录教务」（`/jiaowu-reauth`）或「去登录」（`/login`）。CAS 成功但读不到 cookie 时返回 `sessionEstablished: true`，`jiaowuSession` 据此写「会话已建立」标记（`jiaowu:session_ready`），`restoreAspCookieFromStorage()` 不再因空 cookie 判未登录。
+  2. `request.ts` 新增 `looksLikeLoginPage`（password 输入框 / `name="pwd"` / `caslogin` / 「统一身份认证」/ 短页含 `<form`），只对**教务域 HTML** 判定并抛 `JiaowuSessionExpiredError`，JSON 接口与静态资源不判定。
+  3. `request.ts` 重试收敛为「仅网络错误/超时 + 仅 GET」；`scoreInfoExtractor` 区分「表格存在但为空 = success + 空数组」与「完全没找到表格 = success:false + 明确 message」。
+
+---
+
+## 2026-11-01 · nongyu-node-server · 自建 OTA 语义化管理接口没有鉴权
+
+- **现象**：`GET /api/admin/ota/bundles`、`POST /api/admin/ota/bundles/:id/promote`、`POST /api/admin/ota/bundles/:id/delete` 不带任何凭证即可调用，任何人可发布、回滚、删除线上热更新包；本次新增的 `POST /api/admin/ota/bundles/:id/rollout`（调整灰度 / 启用暂停）同样是写操作，会继承这个漏洞。
+- **根因**：`apps/nongyu-node-server/src/app.ts` 以 `app.use("/api/admin/ota", otaAdminRouter)` 直接挂载，鉴权只在 `otaAdminRawRouter` 上挂了 `requireAdminAuth`（`/api/admin/ota/raw/*`），语义化路由 `otaAdminRouter` 自身没有任何中间件。
+- **修复**：在 `apps/nongyu-node-server/src/modules/ota/routes.ts` 中给 `otaAdminRouter` 补 `otaAdminRouter.use(requireAdminAuth)`，与 `/raw` 一致；管理台前端已按 Bearer 票调用，无需改动。
+
+---
+
 ## 2026-10-16 · nongyu-web-site / nongyu-web-admin · 官网与管理端整站不可访问
 
 - **现象**：公网 `http(s)://nongyu.site/` 与 `/admin/` 均不可用；机内 80/443 连接拒绝。
@@ -560,6 +668,15 @@
 
 ---
 
+## 2026-10-27 · nongyu-rn-app · Metro 打包解析不到 punycode，JS Bundle 无法产出
+
+- **现象**：`npx expo export --platform android`（即 Pushy 打热更包前的 bundling 步骤）失败：`Android Bundling failed ... Unable to resolve module punycode from .../markdown-it@10.0.0/node_modules/markdown-it/lib/index.js`。
+- **根因**：`react-native-markdown-display` → `markdown-it@10` 源码里直接 `import "punycode"`（Node 已废弃的内置模块，且未写进自身 `dependencies`）。Node 会把它当内置模块解析，而 Hermes/Metro 没有该内置实现；同时 pnpm 隔离布局下它只以传递依赖身份 hoist 在 `node_modules/.pnpm/node_modules/punycode`，不在 Metro 的 `nodeModulesPaths` 解析链里，于是解析失败。
+- **修复**：`apps/nongyu-rn-app/metro.config.js` 的 `extraNodeModules` 增加 `punycode` 映射——经 `require.resolve(..., { paths: [pnpm hoist 目录] })` 定位后用 `fs.realpathSync.native` 解引用 junction 得到 store 真实目录，写法与既有 `string_decoder` / `buffer` polyfill 一致。
+- **验证**：`npx expo export --platform android` 通过，产出 `_expo/static/js/android/entry-*.hbc`（6.6MB）；在产物中可检索到当次新增文案与学号常量，确认改动已进 Bundle。
+
+---
+
 ## 2026-08-15 · nongyu-rn-app · 登录页时段问候写死「晚上好」
 
 - **现象**：登录页欢迎语始终显示「晚上好」，与当前时刻无关。
@@ -867,3 +984,145 @@
 - **修复**：用户侧清除 `nongyu.site` / `101.43.34.229` 站点数据或禁用缓存后硬刷新。安全组放行 443 前不要再发 301；以后改跳转用 302。
 
 ---
+
+## 2026-10-30 · nongyu-rn-app · 重新安装依赖后 `type-check` 报 `StyleSheet.absoluteFillObject` 不存在
+
+- **现象**：`pnpm --filter nongyu-rn-app type-check` 报 `src/modules/course/components/ScheduleListSheet.tsx(172,19): error TS2551: Property 'absoluteFillObject' does not exist on type 'typeof StyleSheet'`。
+- **根因**：该文件未改动，错误来自依赖版本。移除 Pushy / 接入 hot-updater 时重新生成了 `pnpm-lock.yaml`（`--no-frozen-lockfile`），`react-native` 类型定义随之更新到 0.86.2 的当前形态——其中已不包含 `StyleSheet.absoluteFillObject`（只保留 `absoluteFill`），而原代码在样式对象里做了展开（`...StyleSheet.absoluteFillObject`），无法改用注册样式替代。
+- **修复**：在 `ScheduleListSheet.tsx` 内显式声明同形常量 `ABSOLUTE_FILL`（`position+四边 0`）并展开，语义等价、无行为变化；全仓仅此一处使用该 API。
+- **验证**：`pnpm --filter nongyu-rn-app type-check` 与 `pnpm --filter nongyu-rn-app lint` 均通过。
+
+---
+
+## 2026-10-30 · nongyu-node-server · 登录限流误伤全体用户（"登录尝试过于频繁"）
+
+- **现象**：农屿密码登录偶尔返回 `40001 登录尝试过于频繁，请稍后再试`，但本人只试了一两次；多人同时段更容易出现。
+- **根因**：两层叠加。
+  1. 生产在 nginx 后面（`proxy_pass 127.0.0.1:3000`），而 `createApp()` **没有** `app.set("trust proxy")`，Express 不读 `X-Forwarded-For`，`req.ip` 恒为 `127.0.0.1`；
+  2. `loginRateLimit` 用默认 key（`req.ip`）且 **成功请求也计数**，于是全站所有客户端的登录尝试共用一个 60 次/15 分钟的桶。
+- **修复**：
+  1. `config/env.ts` 新增 `TRUST_PROXY`（默认 `"1"`），`app.ts` 里 `app.set("trust proxy", TRUST_PROXY)`，恢复真实客户端 IP；
+  2. 登录限流改为 **只统计失败**（`skipSuccessfulRequests: true`），正常登录不再消耗额度；IP 层上限提到 40 次/15 分钟；
+  3. 新增 `passwordLoginRateLimit`：按 **学号** 计数（10 次失败/15 分钟），与 IP 层叠加，防单账号撞库；文案改为"该学号密码错误次数过多，请 15 分钟后再试"。
+- **验证**（生产内网实测）：同一学号连续失败，前 10 次 `403/40305`，第 11 次起 `429/40001`；换学号同 IP 仍 `403`；不同 `X-Forwarded-For` 各自独立计数；`/health` 正常。
+- **副作用说明**：按学号限流意味着有人可用 10 次错误尝试临时锁住某学号的密码登录（15 分钟），这是防撞库的常规取舍；被锁期间统一认证登录不受影响。
+
+## 2026-11-01 · nongyu-rn-app / nongyu-node-server · 农屿登录误报"尝试次数过多"（实为缺字段校验失败）
+
+- **现象**：农屿登录几乎每次都提示"尝试次数过多"，但 nginx 日志显示该接口只被调用过个位数次，且状态码是 **400（47 字节）**。
+- **根因**（三个缺陷叠加，任一修好都不会有这个表象）：
+  1. 客户端 `appAuthPasswordLogin` 只发了 `{studentNo, password}`，**漏传 `deviceId`**，而服务端 `appPasswordLoginSchema` 把 `deviceId` 定为必填 → ZodError → `400 {"code":40001,"message":"Required"}`；
+  2. **限流错误码与校验错误码撞车**：两个 limiter 都用 `code: 40001`，而 `ErrorCodes.VALIDATION` 也是 `40001`；
+  3. 客户端把 `40001` 硬映射成"尝试次数过多" → 任何校验失败都被显示成限流。
+     实际**从未触发限流**（第 11 次才 429）。
+- **修复**：
+  1. 客户端补齐 `deviceId`（`resolveDeviceId()`，与 `/login` 一致）以及 deviceBrand/Model/Os；
+  2. 新增独立错误码 `ErrorCodes.RATE_LIMITED = 42901`，两个登录 limiter 与 course-share limiter 均改用它；`40001` 回归"仅参数校验"语义；
+  3. 客户端错误映射改为 `42901 → 尝试次数过多`、`40001 → 请求参数有误`；
+  4. 顺带修 `errorHandler`：Zod 校验错误带上字段路径（`deviceId: Required` 而非只有 `Required`）；body 非法 JSON 从 500 改为 400。
+- **验证**（生产内网）：缺 `deviceId` → `400 {40001,"deviceId: Required"}`；带 `deviceId` → `403 40305`；非法 JSON → `400 40001`；同一学号连续失败第 11 次起 `429 42901`；`/health` 正常。
+- **教训**：错误码要按**语义**分段（4xx 参数 / 429 限流 / 401 凭证），不要一个码多处复用；否则客户端文案会张冠李戴，排查时还会被"限流"这个词带偏。
+
+## 2026-11-01 · 全域审计 · 登录逻辑迁移后的功能变化排查与修复
+
+- **背景**：统一认证（CAS）改造 + 农屿密码登录 + 移除静默重登 + WebVPN 引入后，用户要求"不允许既有功能发生变化"。开三条审计线（RN 登录态依赖 / 后端接口兼容 / 会话持久化链路）逐文件比对。
+- **发现并已修复的真实回归**：
+  1. **会话过期信号被工具层吞掉（致命）**：`jiaowuFailResult()` 把 `JiaowuSessionExpiredError` 压成 `{success:false, message}`，RN 侧 `isJiaowuSessionExpiredError(query.error)` 恒为 false → 「重新登录教务」按钮与 `/jiaowu-reauth` 全不可达，用户会话过期后无自救路径。修复：`jiaowuFailResult` 对会话过期直接 rethrow。
+  2. **课表 Tab 是唯一没有重登入口的教务页**：`CourseScreen` 用裸 `useQuery`。修复：过期时渲染「重新登录教务」按钮；课表内嵌考试面板同样加主操作。
+  3. **农屿密码登录（无 ASP Cookie）会白打教务请求**：`CourseWidgetSyncHost` 的 exam query 只要有学号就 enable → 每次冷启动必失败一次并点亮全局过期旗标。修复：`useJiaowuQuery` 以「是否持有 ASP Cookie」为前提；过期时顺手清掉 MMKV 死 Cookie。
+  4. **登录收尾落盘顺序被改坏**：会话先成立、凭据后落盘 → `saveCredentials` 失败会在下次冷启动被当成未登录。修复：恢复 4.0.4 顺序（凭据/Cookie → 快照 → 会话）。
+  5. **改密码后未同步 MMKV 快照**：冷启动仍读旧 token → 被 `token_version` 判失效 → 强制重登。修复：`AccountSecurityScreen` 同时写快照。
+  6. **短信验证码登录会擦掉已留存的教务密码**。修复：仅当从未存过才写空串。
+  7. **换学号登录会留下「学号 B + 密码 A」错配对**。修复：`saveStudentId` 检测学号变化时清旧密码。
+  8. **WebVPN 传输选择竞态**：冷启动探测与登录页探测并发，迟到结果会覆盖用户刚做的选择。修复：`transport.ts` 加选择序号 + `prepareJiaowuTransport` 单飞复用 in-flight promise。
+  9. **`skipSuccessfulRequests` 误伤「登录即注册」接口**：`/api/app/auth/login` 成功不再计次，等于放开无限次建档。修复：该路由改用独立 `appBootstrapLoginRateLimit`（15 分钟 60 次，成功也计次）；其余登录接口保持"只数失败"。
+  10. **管理端限流文案失配**：`42901` 未被识别 → 显示「服务异常」。修复：web-admin 补 `RATE_LIMITED: 42901` 分支。
+  11. **会话过期旗标在登出/失效时未清**。修复：`performJiaowuLogout` 与 `clearLocalAuthSession` 均清 `sessionExpiredStore`。
+  12. **农屿密码登录不清残留 ASP Cookie**（潜在串号）。修复：登录时 `clearJiaowuAspCookie()`，落盘失败也不再让用户"点了没反应"。
+- **文档同步**：`接口文档概览.md`（429/42901、限流口径、`hasAppPassword`/`appPasswordSetAt`）、`部署与发布.md`（013 属"先迁移后发版"破坏性顺序）。
+- **验证**：四包 type-check 全绿；生产实测 `400 {"deviceId: Required"}`、`403 40305`、第 11 次失败 `429 42901`、`/login` 建档 200；烟测临时账号 202399994 已从生产删除。
+
+## 2026-11-01 · 农屿自有登录 · 安全漏洞导致整体撤下（含实测复现）
+
+- **现象**：登录页「农屿登录（学号+农屿密码）」上线后发现：攻击者无需任何凭证即可给**任意学号**设置或修改农屿密码，包括已设过密码的账号。
+- **根因**：
+  1. `POST /api/app/auth/login` 只接收客户端自报档案（学号+姓名+deviceId），**服务端无法验证统一认证是否真的发生**；
+  2. 该接口签发的 token 一律带 `amr="cas"` + 全新 `iat`；
+  3. `appSetPassword` 的放行条件是"旧密码正确"或"`amr=cas` 且 `iat ≤ 10 分钟`"，于是攻击者**重新调一次 `/login`** 就得到"刚做过统一认证"的凭证，旧密码校验被直接跳过。
+- **实测（生产同版本，编造学号，测后清理）**：`/login` 编造学号 → 200 拿到 JWT；`/password` 设密码 → 200；真人改密码 → 200；攻击者**不带旧密码**再改 → **200**；用新密码 `/login-password` → 200。五步全通。
+- **影响面**：可冒充任意学号农屿身份（发帖/回复/课程扩展/耗 LLM 额度）、设改任意账号农屿密码、顶掉真人会话、污染档案统计；拿不到教务数据、管理端、二课。
+- **处置（2026-11-01 决定整体撤下）**：
+  1. 客户端删除「农屿登录」板块、设置页「账号与安全」、`AppPasswordLoginForm`/`performAppPasswordLogin`/`AccountSecurityScreen`/前端密码策略工具与相关 API；
+  2. 服务端两个接口由 `FEATURE_APP_PASSWORD_LOGIN`（默认 `"0"`）关闭，线上返回 **404**；实现代码保留待安全改造后恢复；
+  3. 数据库 `user_password_hash` / `user_password_set_at` 两列保留（可空，无害）；
+  4. 登录恢复为**仅限川农统一认证**。
+- **验证**：四包 type-check 全绿；生产实测 `login-password` 与 `password` 均 **404**，`login`（统一认证）仍正常（400 = 参数校验），`/health` db up。
+- **留档**：`docs/versions/农屿自有登录-尝试记录与后续方案.md`（已完成清单、漏洞复现、恢复设计、文件清单、决策）；v5 方案补「附录 Z」；`specs/农屿密码登录与账号安全.md` 标记已撤下。
+- **教训**：安全判据必须建立在**服务端可验证**的事实上。凡是"客户端声称自己做过认证"的字段（`amr` 这类），在签发端本身不可信时，等于没有防护，还会造成"已经防住了"的错觉。
+
+## 2026-11-01 自建热更新（hot-updater 1.1.5）接入排障
+
+1. **CLI 打 /api/admin/ota/raw/version 返回 404**
+   - 现象：`The server ... does not report Hot Updater admin API protocol 2`
+   - 根因：admin handler 挂在 `/api/admin/ota`，CLI 的 baseUrl 指向 `/raw`；语义化接口（`/bundles`/`/channels`）与原生 handler 路径冲突
+   - 修复：拆成 `otaAdminRawRouter`（`/api/admin/ota/raw`，原生 protocol 2）与 `otaAdminRouter`（`/api/admin/ota`，语义接口）
+
+2. **`/upload` 404：`@hot-updater/server` 不含存储路由**
+   - 现象：`Failed to upload bundle to storage`（dist 里 `"/upload"` 命中 0）
+   - 根因：官方存储路由由 `hot-updater infra` 脚手架生成，server 包只提供数据库 handlers
+   - 修复：新增 `src/modules/ota/storageRoutes.ts` 自实现 upload/get/exists/delete/list/delete-objects
+
+3. **上传 413 Request Entity Too Large**
+   - 根因：nginx 默认 `client_max_body_size 1m` + Express 全局 `json({limit:"2mb"})`
+   - 修复：nginx 该站点与 `/api/admin/ota/` 设 `client_max_body_size 200m`
+
+4. **400 "请求体不是合法 JSON"：CLI 上传是 multipart/form-data**
+   - 根因：`standaloneStorage.put` 用 `FormData`（字段 `file` + `key`），不是 JSON base64
+   - 修复：`/upload` 改用 `multer.memoryStorage()` 解析；另保留 JSON/raw 兼容分支
+
+5. **`Unexpected end of form`（busboy）**
+   - 根因：`app.use("/api/admin/ota/raw/upload", express.raw(...))` 残留，提前消费了 multipart 流
+   - 修复：删除该 raw 解析器
+
+6. **并发上传被 429**
+   - 根因：通用 `limit_req zone=nongyu_node_ip`（10r/s）把并行 `/exists` 限流
+   - 修复：nginx 为 `/api/admin/ota/` 单独 location，不套通用限流
+
+7. **管理端热更新页空白**
+   - 根因：`core.listBundles` 返回 `BundleDetail[]`（`{bundle, release?}` 包装），管理端按顶层字段渲染，全部被归一化丢弃
+   - 修复：服务端语义接口拍平为顶层字段
+
+8. **bundle `metadata.app_version` 一直是 4.0.4**
+   - 根因：CLI 读原生工程 `android/app/build.gradle` 的 `versionName`，不是 `app.json`
+   - 修复：发布前同步改 `build.gradle`（versionName/versionCode），已与 app.json 对齐 5.0.0/9 → 5.1.0/10
+
+9. **`storage prune` 报 `page.objects is not iterable`**
+   - 根因：自实现 `/list` 返回裸数组，CLI 期望 `{objects, nextCursor}`
+   - 修复：改为分页对象结构（当前仍受 1 天保护期限制，暂无回收空间）
+
+10. **`tsx` 解析 `package.json` 失败（migrate/ota:migrate）**
+    - 根因：PowerShell `Set-Content -Encoding utf8` 写入 BOM
+    - 修复：按字节剥离 `EF BB BF`
+
+## 2026-11-01 EAS 云端构建卡在 `Compressing project files`
+
+- 现象：连续 3 次 `eas build` 停在 `Uploading to EAS (0 / 127 MB)` 29 分钟以上，日志零增长，node 进程 CPU 空转；首次（115MB）却只用 5m20s 传完
+- 排查：排除磁盘满（沙箱下 `Get-PSDrive` 返回 0 是假象，实际 147GB 空闲）、排除 `.easignore` 编码问题（按字节核对无 BOM、规则独立成行）
+- 根因：本机资源与仓库内活动文件干扰打包——(1) Metro 常驻占用内存，可用内存仅 2.47GB；(2) 构建日志 `.tmp-eas-*.log` 写在仓库根，会被打入归档且文件被占用
+- 修复：构建前 `kill` Metro 与占内存 node 进程（内存回到 2.85GB）+ 日志输出改到 `%TEMP%`；同一份代码上传耗时降到 **58 秒**
+- 经验：打 EAS 包前先关 Metro；构建日志不要写在仓库内
+
+## 2026-11-01 RN 课表连堂课程只显示一个格子
+
+- 现象：连堂课（如 1–4 节）卡片只显示第一格，下方节次区域空白或被占位格盖住
+- 根因：数据层正确（`weekMatrix` 用 `spanRowsFromPeriods` 得到 `spanRows` 1–5，并把下方行写成 `{ kind: "occupied", primaryRow }`）；渲染层把 `spanCardHeight(span)` 的卡片塞进只有一行高（`height: effectiveRowHeight`）的单元格，靠「溢出」显示多行。Android 父容器默认 `clipChildren` 裁剪溢出，`occupied` 占位格又叠在其上，跨父容器的 `zIndex/elevation` 无效 → 视觉上永远只有一格
+- 修复（方案 A：网格层绝对定位，仅改渲染层，未动 model/store/同步）：`WeekGrid.tsx` 在 ScrollView 内容里加 `gridBody`（`position: "relative"`）包裹「行列表 + 绝对定位层」；5 行只渲染时间列单元格 + `occupied` 占位格（`pointerEvents="none"`，不响应点击）+ 空单元格 Pressable，`kind === "stack"` 一律从行内移除；行后追加 `stackLayer`（绝对铺满、`pointerEvents="box-none"`），遍历所有 stack 单元格以 `top = rowIdx * (effectiveRowHeight + ROW_GAP)`、`left = TIME_COL_WIDTH + colIdx * cellWidth`、`height = spanBlockHeight(span)`（`spanCardHeight + 4`）、`zIndex/elevation: 10` 绝对定位；`tintStyle`（diff 叠色）随卡片迁移到绝对定位壳上；`StackedCellCard` 的 props、`openDetail`、`onStackFrontIndexChange`、长按新建、`handleEmptyPress` 全部沿用；`effectiveRowHeight/fillViewport/headerHeight/pageHeight` 逻辑未改
+- 风险：需真机回归纵向滚动裁剪、diff 叠色对齐、中档贴底、连堂区误触空白格、同格堆叠翻牌手势
+
+## 2026-11-01 OTA 推送后客户端「未启用热更 / 未配置 OTA 地址」
+
+- 现象：推送修复版后，App 版本页显示「未配置 OTA 服务地址」，更新通道/当前 Bundle/热更状态全部「未启用」
+- 根因：`EXPO_PUBLIC_*` 是**构建期内联**的。EAS 打壳用 `eas.json` 的 env（已含 OTA 地址），而本地 `hot-updater deploy` 走 `expo export` 读的是 `apps/nongyu-rn-app/.env`，该文件里 `EXPO_PUBLIC_OTA_BASE_URL` 为空且 `OTA_CHANNEL` 被注释 → bundle 内联了空字符串，运行时 OTA 客户端自动 disabled
+- 另发现：该 `.env` 带 UTF-8 BOM，dotenv 解析首行键名可能带上 `\ufeff`（本次未导致故障，但属于隐患）
+- 修复：本地 `.env` 填入 `EXPO_PUBLIC_OTA_BASE_URL=https://8.137.82.17/api/app/ota` + 启用 `EXPO_PUBLIC_OTA_CHANNEL=production`，并按字节剥掉 BOM；重新发布 bundle（01a1979d…）
+- 经验：**打壳用 EAS env、发 OTA 用本地 .env，两处必须同步**；发布前建议先核对 `.env` 的 `EXPO_PUBLIC_OTA_*` 非空

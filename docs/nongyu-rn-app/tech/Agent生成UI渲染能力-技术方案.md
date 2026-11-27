@@ -54,7 +54,7 @@ WHAT（做什么、边界、验收）由后续 Spec 定义。本方案以「二�
 | 消息列表    | 复用 RN 选型 **FlashList**                                       | 长对话性能保障；`estimatedItemSize` 必填；每条消息 `React.memo`                   |
 | Markdown    | 沿用 RN 端既有方案（若无可引入 `react-native-markdown-display`） | assistant 文本部分仍走 Markdown；工具渲染作为消息内的独立段                       |
 | 事件回流    | 通过 `useAgentChat.append` 注入 user 消息触发下一轮              | 复用现有通道，不新增协议；卡片内交互转成语义消息交给 Agent 决策                   |
-| 依赖增量    | **零新原生依赖**                                                 | 纯 JS/TS 改动，走 Pushy 热更，不碰原生壳                                          |
+| 依赖增量    | **零新原生依赖**                                                 | 纯 JS/TS 改动，走 OTA 热更，不碰原生壳                                            |
 
 **不选外部框架的理由**：`nongyu-agent-sdk` 已有 `ToolDefinition` + `useAgentChat`（已在 `message.toolCalls` 捕获 `tool:call`/`tool:result`），与 CopilotKit `useRenderTool` / AI SDK `message.parts` 的 tool 段同构。迁移外部框架等于重写传输层，收益为零。仅需补「render 声明 + 前端注册表 + 内联渲染器」三层。
 
@@ -358,7 +358,7 @@ function ActivityCard({ args, output, status }: ToolRenderProps) {
 - SDK 只声明 `render.component` 字符串，组件实现各端各自注册，保持 DOM/RN 通用。
 - 未来 Web 端（nongyu-web-admin）可复用同一套工具定义，仅注册表不同。
 
-### 6.5 热更新（Pushy）
+### 6.5 热更新（自建 OTA）
 
 - 纯 JS/TS 改动，零新原生依赖，走热更即可，不碰原生壳。
 

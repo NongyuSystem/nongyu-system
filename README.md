@@ -17,18 +17,18 @@ RN App ─埋点上报→ node-track-server（SQLite） ←查询─ web-admin �
 
 ## 技术栈总览（For仓库访客）
 
-| 端/模块          | 路径                                                | 技术栈                                                                                                                         | 状态                                         |
-| ---------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| 用户端App        | `apps/nongyu-rn-app`                                | Expo + React Native（expo-router、react-query、zustand、mmkv、reanimated）+ Pushy热更新；内嵌 `nongyu-agent-sdk` 做农小屿Agent | 主力产品                                     |
-| Web管理后台      | `apps/nongyu-web-admin`                             | React + Vite + Ant Design + ECharts（数据大屏）；内嵌智慧后台助手                                                              | 线上 `nongyu.site/admin/`                    |
-| 品牌官网         | `apps/nongyu-web-site`                              | Vite 静态站（计划后期精简为单HTML+brotli）                                                                                     | 线上 `nongyu.site/`                          |
-| 业务后端         | `apps/nongyu-node-server`                           | Node + Express + MySQL（mysql2、jose JWT、zod、pino、bcryptjs）                                                                | 线上 systemd `nongyu-node.service`           |
-| 埋点后端（现行） | `apps/nongyu-node-track-server`                     | Node + Fastify + SQLite（better-sqlite3），事件契约见 `packages/nongyu-track-contract`                                         | 线上 Track机 :8081                           |
-| 埋点后端（旧）   | `apps/nongyu-go-track-server`                       | Go + 嵌入式SQLite                                                                                                              | **已下线**，仓库保留只读对照，CD不再发布     |
-| Agent SDK        | `packages/nongyu-agent-sdk`                         | 纯TS跨node/web，RN与Web管理端共用                                                                                              | 在用                                         |
-| 工具库           | `packages/nongyu-tool-jiaowu`、`nongyu-tool-second` | 川农教务/二课系统爬取与解析                                                                                                    | 在用                                         |
-| 工程基建         | 根目录                                              | pnpm workspace + catalog 统一版本、TypeScript、tsup、oxlint/oxfmt、husky+commitlint 本机门禁                                   | —                                            |
-| 持续交付         | `.github/workflows/cd.yml`                          | GitHub Actions 纯CD：push main 按路径构建四端产物并 SSH 部署+健康检查回滚                                                      | 已落地，详见 `docs/common/GitHub持续交付.md` |
+| 端/模块          | 路径                                                | 技术栈                                                                                                                                     | 状态                                         |
+| ---------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| 用户端App        | `apps/nongyu-rn-app`                                | Expo + React Native（expo-router、react-query、zustand、mmkv、reanimated）+ 自建 OTA（hot-updater）；内嵌 `nongyu-agent-sdk` 做农小屿Agent | 主力产品                                     |
+| Web管理后台      | `apps/nongyu-web-admin`                             | React + Vite + Ant Design + ECharts（数据大屏）；内嵌智慧后台助手                                                                          | 线上 `nongyu.site/admin/`                    |
+| 品牌官网         | `apps/nongyu-web-site`                              | Vite 静态站（计划后期精简为单HTML+brotli）                                                                                                 | 线上 `nongyu.site/`                          |
+| 业务后端         | `apps/nongyu-node-server`                           | Node + Express + MySQL（mysql2、jose JWT、zod、pino、bcryptjs）                                                                            | 线上 systemd `nongyu-node.service`           |
+| 埋点后端（现行） | `apps/nongyu-node-track-server`                     | Node + Fastify + SQLite（better-sqlite3），事件契约见 `packages/nongyu-track-contract`                                                     | 线上 Track机 :8081                           |
+| 埋点后端（旧）   | `apps/nongyu-go-track-server`                       | Go + 嵌入式SQLite                                                                                                                          | **已下线**，仓库保留只读对照，CD不再发布     |
+| Agent SDK        | `packages/nongyu-agent-sdk`                         | 纯TS跨node/web，RN与Web管理端共用                                                                                                          | 在用                                         |
+| 工具库           | `packages/nongyu-tool-jiaowu`、`nongyu-tool-second` | 川农教务/二课系统爬取与解析                                                                                                                | 在用                                         |
+| 工程基建         | 根目录                                              | pnpm workspace + catalog 统一版本、TypeScript、tsup、oxlint/oxfmt、husky+commitlint 本机门禁                                               | —                                            |
+| 持续交付         | `.github/workflows/cd.yml`                          | GitHub Actions 纯CD：push main 按路径构建四端产物并 SSH 部署+健康检查回滚                                                                  | 已落地，详见 `docs/common/GitHub持续交付.md` |
 
 **大体项目结构：**
 
@@ -107,7 +107,7 @@ App的版本管理区别于Web网页的版本管理，后者修改服务器代�
 - 对于原生壳子的更新，必须要重新安装应用（暂不了解壳子代码的无感替换详情），落到农屿的RN壳子，若引入了新的原生依赖则需要更新外部壳子
 - 对于JS代码的更新，可基于封装好的工具实现静默更新，用户无感
 
-农屿基于Pushy做版本管理和控制（**不走GitHub CD**，RN发版/EAS/Pushy为手动流程，详见 `docs/common/运维手册.md`）
+农屿基于自建 hot-updater 做版本管理和控制（Pushy 已于 2026-10-30 移除；**不走GitHub CD**，RN发版/EAS/OTA为手动流程，详见 `docs/common/运维手册.md` 与 `docs/nongyu-rn-app/specs/自建OTA客户端接入.md`）
 
 ## TodoList（For 农屿Owner、Developer）
 
