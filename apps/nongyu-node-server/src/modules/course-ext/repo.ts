@@ -243,11 +243,22 @@ export async function updateTodo(
 ): Promise<boolean> {
   const sets: string[] = [];
   const args: unknown[] = [];
+  /**
+   * completed_at 是 DATETIME(3)：必须与 updated_at 一样先转成 MySQL 可接受格式。
+   * 之前直接透传客户端 ISO（如 2026-11-10T13:41:50.978Z）会触发
+   * ER_TRUNCATED_WRONG_VALUE（Incorrect datetime value），导致「待办无法勾选完成」。
+   */
+  const completedAt =
+    patch.completedAt === undefined
+      ? undefined
+      : patch.completedAt === null || patch.completedAt.trim() === ""
+        ? null
+        : toDbDatetime(patch.completedAt);
   const map: Record<string, unknown> = {
     content: patch.content,
     status: patch.status,
     due_date: patch.dueDate,
-    completed_at: patch.completedAt,
+    completed_at: completedAt,
   };
   for (const [col, val] of Object.entries(map)) {
     if (val !== undefined) {

@@ -416,6 +416,66 @@ export function listLlmProxyFails(
   return listEventsByType(store, "llm_proxy_fail", from, to, errorCode, offset, limit);
 }
 
+/** 壳版本分布一行：一个 (版本, 平台) 组合下的去重用户数。 */
+export type ShellVersionRow = {
+  appVersion: string;
+  platform: string;
+  userCount: number;
+  lastSeenAtMs: number;
+};
+
+/**
+ * 按「用户窗口内最后一次上报的壳版本」分组统计活跃用户数。
+ *
+ * 口径（见 docs/nongyu-web-admin/specs/数据大屏-壳版本分布.md §4.1）：
+ * - 业务日闭区间 [from, to]，只统计 user_id 非空、app_version 非空的用户；
+ * - 每个 user_id 只归属一次（取窗口内最大 received_at_ms 那条事件），
+ *   因此各版本人数互斥，求和 = 窗口内可识别版本的活跃用户数；
+ * - 同一毫秒多版本并列时用 MAX(app_version) 定序，避免同一用户被算两次。
+ *
+ * 全参数化绑定；命中 idx_events_stat_user_seen。
+ */
+export function shellVersionRows(store: Store, from: string, to: string): ShellVersionRow[] {
+  const rows = store.db
+    .prepare(
+      `WITH latest AS (
+  SELECT user_id, MAX(received_at_ms) AS last_ms
+  FROM events
+  WHERE stat_date>=? AND stat_date<=?
+    AND user_id IS NOT NULL
+    AND app_version IS NOT NULL AND app_version<>''
+  GROUP BY user_id
+),
+picked AS (
+  SELECT l.user_id AS user_id,
+         MAX(e.app_version) AS app_version,
+         MAX(COALESCE(e.platform, '')) AS platform,
+         MAX(l.last_ms) AS last_ms
+  FROM latest l
+  JOIN events e
+    ON e.user_id=l.user_id AND e.received_at_ms=l.last_ms
+   AND e.stat_date>=? AND e.stat_date<=?
+  GROUP BY l.user_id
+)
+SELECT app_version, platform, COUNT(*) AS user_count, MAX(last_ms) AS last_seen_ms
+FROM picked
+GROUP BY app_version, platform
+ORDER BY user_count DESC, app_version DESC`,
+    )
+    .all(from, to, from, to) as Array<{
+    app_version: string;
+    platform: string;
+    user_count: number;
+    last_seen_ms: number;
+  }>;
+  return rows.map((r) => ({
+    appVersion: r.app_version,
+    platform: r.platform,
+    userCount: r.user_count,
+    lastSeenAtMs: r.last_seen_ms,
+  }));
+}
+
 export function purgeEvents(store: Store, cutoffMs: number): number {
   let deleted = 0;
   store.withWriteTx(() => {

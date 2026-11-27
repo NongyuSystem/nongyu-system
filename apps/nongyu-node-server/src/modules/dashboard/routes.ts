@@ -6,10 +6,12 @@ import { ok } from "../../lib/response.js";
 import {
   getOverview,
   getSettingsDistribution,
+  getShellVersions,
   getUserDistribution,
   getUserGrowth,
   getActiveDaysRanking,
 } from "./service.js";
+import type { ShellVersionRange } from "./shellVersion.js";
 
 export const adminDashboardRouter = Router();
 
@@ -64,5 +66,22 @@ adminDashboardRouter.get(
   requireProvisionedAdminAuth,
   asyncHandler(async (_req, res) => {
     ok(res, await getSettingsDistribution());
+  }),
+);
+
+/** 壳版本分布（新壳 5.x / 老壳 4.x）：days 只接受 1 / 7 / 30 */
+adminDashboardRouter.get(
+  "/shell-versions",
+  requireProvisionedAdminAuth,
+  asyncHandler(async (req, res) => {
+    const query = z
+      .object({
+        days: z
+          .enum(["1", "7", "30"])
+          .default("7")
+          .transform((value) => Number(value) as ShellVersionRange),
+      })
+      .parse(req.query);
+    ok(res, await getShellVersions(query.days));
   }),
 );

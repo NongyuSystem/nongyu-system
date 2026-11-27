@@ -233,6 +233,49 @@ func (a *API) handleDims(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, http.StatusOK, map[string]any{"date": date, "metric": metric, "items": items})
 }
 
+// handleShellVersions 壳版本分布：按 app_version + platform 分组统计窗口内活跃用户数。
+//
+// 参数：from / to 为上海业务日 YYYY-MM-DD（与 /crashes、/metrics/trend 一致，
+// 也是 nongyu-node-server 的 dashboard/service.ts 实际传的格式），
+// 闭区间 [from, to] 业务日；跨度上限 30 天（events 只保留 30 天）。
+// 只回原始计数与最近活跃时刻，占比与新老壳判定在 Node BFF 做（口径单一）。
+func (a *API) handleShellVersions(w http.ResponseWriter, r *http.Request) {
+	from := r.URL.Query().Get("from")
+	to := r.URL.Query().Get("to")
+	fromT, errFrom := bizday.ParseDate(from)
+	toT, errTo := bizday.ParseDate(to)
+	if errFrom != nil || errTo != nil || fromT.After(toT) {
+		writeFail(w, http.StatusBadRequest, "BAD_REQUEST", "invalid from/to")
+		return
+	}
+	// to 当天也要算，故 +1 天再取天数差；上海时区无夏令时，整除安全
+	span := int64(toT.AddDate(0, 0, 1).Sub(fromT) / (24 * time.Hour))
+	if span > 30 {
+		writeFail(w, http.StatusBadRequest, "BAD_REQUEST", "range must be <= 30 days")
+		return
+	}
+
+	rows, err := a.store.ShellVersions(r.Context(), from, to)
+	if err != nil {
+		writeFail(w, http.StatusInternalServerError, "INTERNAL", "query failed")
+		return
+	}
+	items := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, map[string]any{
+			"app_version":     row.AppVersion,
+			"platform":        row.Platform,
+			"user_count":      row.UserCount,
+			"last_seen_at_ms": row.LastSeenMs,
+		})
+	}
+	writeOK(w, http.StatusOK, map[string]any{
+		"from":  from,
+		"to":    to,
+		"items": items,
+	})
+}
+
 func (a *API) handleCrashes(w http.ResponseWriter, r *http.Request) {
 	from := r.URL.Query().Get("from")
 	to := r.URL.Query().Get("to")

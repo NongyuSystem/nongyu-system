@@ -251,4 +251,75 @@ describe("http basic", () => {
     expect(body.items[0]?.dim_value).toBe("course_week_first_paint");
     expect(body.items[0]?.metric_value).toBe(200);
   });
+
+  it("shell-versions 按用户最近一次版本互斥归组", async () => {
+    const ctx = await makeApp();
+    cleanups.push(async () => {
+      await ctx.app.close();
+      ctx.writer.stop();
+      await ctx.syncer.stop();
+      ctx.store.close();
+      rmSync(ctx.dir, { recursive: true, force: true });
+    });
+
+    const insert = (
+      id: string,
+      userId: number | null,
+      appVersion: string | null,
+      platform: string | null,
+      receivedAtMs: number,
+      date = "2026-09-01",
+    ) => {
+      ctx.store.db
+        .prepare(
+          `INSERT INTO events (
+  event_id, user_id, student_no, event_type, event_name, app_version, platform,
+  device_brand, session_id, duration_ms, props_json, client_ts_ms, received_at_ms, stat_date
+) VALUES (?, ?, 'S1', 'app_open', 'cold_start', ?, ?, 'x', 's', NULL, '', ?, ?, ?)`,
+        )
+        .run(id, userId, appVersion, platform, receivedAtMs, receivedAtMs, date);
+    };
+    // 用户 1 窗口内先 4.0.4 后 5.1.0 → 只算新壳一次
+    insert("v1", 1, "4.0.4", "android", 1_000);
+    insert("v2", 1, "5.1.0", "android", 2_000);
+    // 用户 2 老壳；用户 3 无版本（排除）；用户 4 新壳 iOS
+    insert("v3", 2, "4.0.4", "android", 1_500);
+    insert("v4", 3, null, "android", 1_200);
+    insert("v5", 4, "5.1.0", "ios", 1_800);
+
+    const ok = await ctx.app.inject({
+      method: "GET",
+      url: "/v1/admin/shell-versions?from=2026-09-01&to=2026-09-07",
+      headers: { "x-internal-token": internal },
+    });
+    expect(ok.statusCode).toBe(200);
+    const body = ok.json().data as {
+      items: Array<{ app_version: string; platform: string; user_count: number }>;
+    };
+    const total = body.items.reduce((sum, row) => sum + row.user_count, 0);
+    expect(total).toBe(3);
+    const iosModern = body.items.find(
+      (row) => row.app_version === "5.1.0" && row.platform === "ios",
+    );
+    expect(iosModern).toMatchObject({ user_count: 1 });
+    expect(body.items.find((row) => row.app_version === "4.0.4")).toMatchObject({
+      platform: "android",
+      user_count: 1,
+    });
+    // 用户 1 已升到 5.1.0，不应再计入 4.0.4
+    expect(body.items.filter((row) => row.app_version === "4.0.4")).toHaveLength(1);
+
+    const tooWide = await ctx.app.inject({
+      method: "GET",
+      url: "/v1/admin/shell-versions?from=2026-01-01&to=2026-03-01",
+      headers: { "x-internal-token": internal },
+    });
+    expect(tooWide.statusCode).toBe(400);
+
+    const noToken = await ctx.app.inject({
+      method: "GET",
+      url: "/v1/admin/shell-versions?from=2026-09-01&to=2026-09-01",
+    });
+    expect(noToken.statusCode).toBe(403);
+  });
 });

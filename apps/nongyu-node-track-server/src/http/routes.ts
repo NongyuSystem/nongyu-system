@@ -27,6 +27,7 @@ import {
   listLlmProxyFails,
   liveDims,
   perfDimsInRange,
+  shellVersionRows,
   trend,
   type DimFilter,
 } from "../store/sqlite/metrics.js";
@@ -496,6 +497,10 @@ export async function registerRoutes(app: FastifyInstance, deps: ApiDeps): Promi
         handlePagedEvents(req, reply, deps, "crash");
       });
 
+      admin.get("/shell-versions", async (req, reply) => {
+        handleShellVersions(req, reply, deps);
+      });
+
       admin.get("/llm-proxy-fails", async (req, reply) => {
         handlePagedEvents(req, reply, deps, "llm_proxy_fail");
       });
@@ -608,6 +613,51 @@ function liveTrendValue(store: Store, metric: string, date: string): number {
     }
     default:
       return 0;
+  }
+}
+
+/**
+ * 壳版本分布：业务日闭区间内按 user_id 去重，归属窗口内最后一条事件的 app_version。
+ * 只回原始计数与最近活跃时刻，占比与新老壳判定交给 BFF（口径单一）。
+ */
+function handleShellVersions(
+  req: { query: unknown },
+  reply: import("fastify").FastifyReply,
+  deps: ApiDeps,
+): void {
+  const q = req.query as { from?: string; to?: string };
+  const from = (q.from ?? "").trim();
+  const to = (q.to ?? "").trim();
+  try {
+    parseDate(from);
+    parseDate(to);
+  } catch {
+    writeFail(reply, 400, "BAD_REQUEST", "invalid from/to");
+    return;
+  }
+  if (from > to) {
+    writeFail(reply, 400, "BAD_REQUEST", "from must be <= to");
+    return;
+  }
+  // 原始事件只保留 30 天（purge），更长的窗口既无数据也拖慢聚合
+  if (inclusiveDaySpan(from, to) > 30) {
+    writeFail(reply, 400, "BAD_REQUEST", "range must be <= 30 days");
+    return;
+  }
+  try {
+    const rows = shellVersionRows(deps.store, from, to);
+    writeOK(reply, 200, {
+      from,
+      to,
+      items: rows.map((r) => ({
+        app_version: r.appVersion,
+        platform: r.platform,
+        user_count: r.userCount,
+        last_seen_at_ms: r.lastSeenAtMs,
+      })),
+    });
+  } catch {
+    writeFail(reply, 500, "INTERNAL", "query failed");
   }
 }
 

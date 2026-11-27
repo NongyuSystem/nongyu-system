@@ -2,6 +2,12 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getPool } from "../../lib/db.js";
 import { getEnv } from "../../config/env.js";
 import { businessDayUtcRange, eachBusinessDateKeys } from "../../lib/time.js";
+import { trackAdminGet } from "../track/trackClient.js";
+import {
+  mapShellVersions,
+  type ShellVersionRange,
+  type ShellVersionSummary,
+} from "./shellVersion.js";
 import {
   ONLINE_FRESH_WINDOW_SEC,
   clearStaleOnlineUsers,
@@ -120,6 +126,54 @@ export async function getSettingsDistribution() {
     ),
   ]);
   return { theme, homeIsTimetable, openWebInApp, agentEnabled };
+}
+
+/**
+ * 壳版本分布：Track 按用户去重的原始计数 → BFF 补 versionCode / 占比 / 新老壳。
+ *
+ * - 窗口用业务日（Asia/Shanghai）闭区间，与其它大屏指标一致；上限 30 天（Track 保留期）。
+ * - Track 不可用时由 trackAdminGet 抛 TRACK_UNAVAILABLE（503），不静默返回空分布。
+ * - `app_versions` 只用于补 versionCode，失败时降级为 null，不阻塞主数据。
+ */
+export async function getShellVersions(days: ShellVersionRange): Promise<ShellVersionSummary> {
+  const tz = getEnv().BUSINESS_TZ;
+  const dateKeys = eachBusinessDateKeys(tz, days);
+  const from = dateKeys[0];
+  const to = dateKeys[dateKeys.length - 1];
+
+  const [raw, versionCodes] = await Promise.all([
+    trackAdminGet(`/v1/admin/shell-versions?${new URLSearchParams({ from, to }).toString()}`),
+    loadAppVersionCodes(),
+  ]);
+
+  return mapShellVersions(
+    raw,
+    (platform, version) => {
+      return (
+        versionCodes.get(`${platform}:${version}`) ?? versionCodes.get(`all:${version}`) ?? null
+      );
+    },
+    { days, from, to },
+  );
+}
+
+/** 版本名 → versionCode 映射；键为 `platform:versionName`，platform `all` 作通配回退。 */
+async function loadAppVersionCodes(): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  try {
+    const [rows] = await getPool().query<RowDataPacket[]>(
+      `SELECT platform, version_name, version_code FROM app_versions`,
+    );
+    for (const row of rows) {
+      const versionName = typeof row.version_name === "string" ? row.version_name.trim() : "";
+      const versionCode = Number(row.version_code);
+      if (!versionName || !Number.isFinite(versionCode)) continue;
+      map.set(`${String(row.platform)}:${versionName}`, versionCode);
+    }
+  } catch {
+    // 版本表缺失/异常时只丢 versionCode 一列，壳版本人数照常展示
+  }
+  return map;
 }
 
 /** 用户累计活跃天数排行（正常账号且天数>0） */

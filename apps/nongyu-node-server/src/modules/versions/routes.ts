@@ -7,6 +7,7 @@ import { AppError, ErrorCodes } from "../../lib/errors.js";
 import { toIsoUtc, toIsoUtcRequired } from "../../lib/time.js";
 import { boolFromDb, pageParams } from "../../lib/util.js";
 import {
+  findLatestApk,
   findLatestPublished,
   findVersionById,
   insertVersion,
@@ -46,6 +47,57 @@ appVersionsRouter.get(
         downloadUrl: latest.download_url,
         changelog: latest.changelog,
       },
+    });
+  }),
+);
+
+/**
+ * 侧载 APK 更新检查（仅 Android，无需鉴权）。
+ *
+ * 只认「有 APK 地址」的已发布记录，`version_code` 大于客户端传入值即视为新版本；
+ * 无新版本时回显客户端 versionCode 且 `latest=false`，客户端据此不打扰用户。
+ * apkUrl 返回相对路径（如 /ota/apk/nongyu-5.1.0.apk），由客户端拼接 base。
+ */
+appVersionsRouter.get(
+  "/latest",
+  asyncHandler(async (req, res) => {
+    const query = z
+      .object({
+        platform: z.enum(["ios", "android"]).default("android"),
+        versionCode: z.coerce.number().int().min(0),
+      })
+      .parse(req.query);
+
+    const latest = await findLatestApk(query.platform);
+    const apkUrl = latest ? latest.apk_url || latest.download_url : null;
+
+    if (!latest || !apkUrl || latest.version_code <= query.versionCode) {
+      ok(res, {
+        latest: false,
+        versionName: latest?.version_name ?? "",
+        versionCode: query.versionCode,
+        apkUrl: apkUrl ?? "",
+        sizeBytes: null,
+        sha256: null,
+        releaseNotes: null,
+        forceUpdate: false,
+        minSupportedVersionCode: latest?.min_supported_version_code ?? 0,
+      });
+      return;
+    }
+
+    const minSupportedVersionCode = latest.min_supported_version_code ?? 0;
+    ok(res, {
+      latest: true,
+      versionName: latest.version_name,
+      versionCode: latest.version_code,
+      apkUrl,
+      sizeBytes: latest.size_bytes == null ? null : Number(latest.size_bytes),
+      sha256: latest.sha256 ?? null,
+      releaseNotes: latest.changelog ?? null,
+      // 后台显式强更，或客户端版本低于最低支持版本 → 强更
+      forceUpdate: boolFromDb(latest.force_update) || query.versionCode < minSupportedVersionCode,
+      minSupportedVersionCode,
     });
   }),
 );

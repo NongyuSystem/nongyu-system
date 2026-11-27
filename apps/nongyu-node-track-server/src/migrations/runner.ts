@@ -30,6 +30,7 @@ const STEPS = [
   { id: "001_init", file: "001_init.sql" },
   { id: "002_llm_proxy_fail", file: "002_llm_proxy_fail.sql" },
   { id: "003_platform_web", file: "003_platform_web.sql" },
+  { id: "004_shell_version", file: "004_shell_version.sql" },
 ] as const;
 
 /** 启动时跑 schema_migrations，与 Go 迁移 id 对齐。 */

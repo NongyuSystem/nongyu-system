@@ -14,12 +14,36 @@ export type VersionRow = {
   published_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  /** 以下字段由 migration 014 增加，全部可空（老库未迁移时为 undefined） */
+  apk_url?: string | null;
+  size_bytes?: number | null;
+  sha256?: string | null;
+  min_supported_version_code?: number | null;
 };
 
 export async function findLatestPublished(platform: "ios" | "android"): Promise<VersionRow | null> {
   const [rows] = await getPool().query<(VersionRow & RowDataPacket)[]>(
     `SELECT * FROM app_versions
      WHERE is_published = 1 AND platform IN (?, 'all')
+     ORDER BY version_code DESC
+     LIMIT 1`,
+    [platform],
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * 侧载 APK 更新：取指定平台版本号最大的「有 APK 地址」的已发布记录。
+ *
+ * 与 findLatestPublished 的区别：这里只认真正能下载安装包的记录
+ * （`apk_url` 优先、兼容老的 `download_url`），避免纯 OTA 记录盖住壳子版本。
+ */
+export async function findLatestApk(platform: "ios" | "android"): Promise<VersionRow | null> {
+  const [rows] = await getPool().query<(VersionRow & RowDataPacket)[]>(
+    `SELECT * FROM app_versions
+     WHERE is_published = 1
+       AND platform IN (?, 'all')
+       AND COALESCE(apk_url, download_url) IS NOT NULL
      ORDER BY version_code DESC
      LIMIT 1`,
     [platform],
