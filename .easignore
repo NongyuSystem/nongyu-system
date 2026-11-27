@@ -18,8 +18,13 @@ logs/
 # 本机临时解包 / 压测产物（勿上传 EAS）
 .tmp-apk/
 .tmp-second-docs/
+.tmp-ota/
+.pnpm-store/
 scripts/track-migration-bench/
 scripts/ops/
+
+# OTA 签名私钥（绝不进构建机；公钥 apps/nongyu-rn-app/keys/public-key.pem 必须保留）
+.keys/
 
 # 敏感文档
 docs/nongyu-node-server/数据库连接信息.md

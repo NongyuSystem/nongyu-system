@@ -74,4 +74,19 @@ apps/nongyu-go-track-server/dist/
 .tmp-apk-check/
 .tmp-second-docs/
 
+# 本机 OTA 临时产物与私钥（含 Pushy 历史 *.ppk，禁止入库）
+.tmp-ota/
+.tmp-npm-cache/
+.pnpm-store/
+
+# OTA 签名私钥（只存本机；公钥 apps/nongyu-rn-app/keys/public-key.pem 需入库）
+.keys/
+
+# 任意临时产物（.tmp-* 前缀，如 .tmp-bl.json / .tmp-metro.log）
+.tmp-*
+
+# 安卓发布包体积过大，不入库：官网 /downloads、服务端 OTA 单独分发
+*.apk
+*.aab
+
 

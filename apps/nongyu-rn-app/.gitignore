@@ -11,7 +11,6 @@ web-build/
 *.p12
 *.mobileprovision
 *.orig.*
-.update
 .env
 .env.*
 
@@ -20,5 +19,5 @@ web-build/
 
 expo-env.d.ts
 # @end expo-cli
-# react-native-update
-.pushy
+# hot-updater
+.hot-updater/output
