@@ -4,9 +4,10 @@ import {
   type BottomSheetBackdropProps,
   BottomSheetModal,
   BottomSheetScrollView,
+  BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
-import { forwardRef, useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { forwardRef, memo, useCallback, useMemo, useRef, useState, type ElementRef } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { COURSE_TIMES, WEEKDAY_LABELS } from "../model/courseTimes";
 import type {
@@ -92,8 +93,6 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
     ref,
   ) {
     const snapPoints = useMemo(() => (readOnly ? ["42%"] : ["68%"]), [readOnly]);
-    const [noteInput, setNoteInput] = useState("");
-    const [todoInput, setTodoInput] = useState("");
     const [busy, setBusy] = useState(false);
     /** 上滑动画结束后再挂载考勤/备注/待办，避免与动画抢帧 */
     const [extensionsReady, setExtensionsReady] = useState(false);
@@ -124,8 +123,6 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
     const handleDismiss = useCallback(() => {
       setExtensionsReady(false);
       setSheetScrollEnabled(true);
-      setNoteInput("");
-      setTodoInput("");
       onDismiss();
     }, [onDismiss]);
 
@@ -139,29 +136,33 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
     );
     const pendingCount = courseTodos.filter((t) => t.status === "pending").length;
 
-    const submitNote = useCallback(async () => {
-      const v = noteInput.trim();
-      if (!v || busy) return;
-      setBusy(true);
-      try {
-        await onAddNote(v);
-        setNoteInput("");
-      } finally {
-        setBusy(false);
-      }
-    }, [busy, noteInput, onAddNote]);
+    const submitNote = useCallback(
+      async (text: string) => {
+        const v = text.trim();
+        if (!v || busy) return;
+        setBusy(true);
+        try {
+          await onAddNote(v);
+        } finally {
+          setBusy(false);
+        }
+      },
+      [busy, onAddNote],
+    );
 
-    const submitTodo = useCallback(async () => {
-      const v = todoInput.trim();
-      if (!v || busy) return;
-      setBusy(true);
-      try {
-        await onAddTodo(v);
-        setTodoInput("");
-      } finally {
-        setBusy(false);
-      }
-    }, [busy, onAddTodo, todoInput]);
+    const submitTodo = useCallback(
+      async (text: string) => {
+        const v = text.trim();
+        if (!v || busy) return;
+        setBusy(true);
+        try {
+          await onAddTodo(v);
+        } finally {
+          setBusy(false);
+        }
+      },
+      [busy, onAddTodo],
+    );
 
     const requestDeleteNote = useCallback(
       async (id: string) => {
@@ -199,6 +200,9 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
         snapPoints={snapPoints}
         enableDynamicSizing={false}
         enablePanDownToClose
+        keyboardBehavior="interactive"
+        android_keyboardInputMode="adjustResize"
+        enableBlurKeyboardOnGesture
         onChange={handleSheetChange}
         onDismiss={handleDismiss}
         backdropComponent={renderBackdrop}
@@ -295,8 +299,6 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
                   {/* ===== 备注 ===== */}
                   <SectionHeader icon="book-outline" title="备注" count={courseNotes.length} />
                   <Composer
-                    value={noteInput}
-                    onChangeText={setNoteInput}
                     placeholder="记下备注，比如这老师人怎么样..."
                     onSubmit={submitNote}
                     disabled={busy}
@@ -305,45 +307,12 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
                   {courseNotes.length === 0 ? (
                     <EmptyHint icon="book-outline" text="还没有备注，记下重点随时回看" />
                   ) : (
-                    <ScrollView
-                      style={styles.listScroll}
-                      contentContainerStyle={styles.list}
-                      nestedScrollEnabled
-                      showsVerticalScrollIndicator
-                      keyboardShouldPersistTaps="handled"
-                      onScrollBeginDrag={lockSheetScroll}
-                      onScrollEndDrag={unlockSheetScroll}
-                      onMomentumScrollEnd={unlockSheetScroll}
-                      onTouchStart={lockSheetScroll}
-                      onTouchEnd={unlockSheetScroll}
-                    >
-                      {courseNotes.map((n) => (
-                        <View key={n.id} style={styles.noteCard}>
-                          <View style={styles.noteAccent} />
-                          <Pressable
-                            style={styles.noteBody}
-                            onLongPress={() => void requestDeleteNote(n.id)}
-                            delayLongPress={350}
-                          >
-                            <Text style={styles.noteText}>{n.content}</Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => void requestDeleteNote(n.id)}
-                            hitSlop={10}
-                            style={({ pressed }) => [
-                              styles.iconBtn,
-                              pressed && styles.iconBtnPressed,
-                            ]}
-                          >
-                            <Ionicons
-                              name="close"
-                              size={16}
-                              color={lightTokens.color.textSecondary}
-                            />
-                          </Pressable>
-                        </View>
-                      ))}
-                    </ScrollView>
+                    <NoteList
+                      notes={courseNotes}
+                      onDelete={requestDeleteNote}
+                      onLockScroll={lockSheetScroll}
+                      onUnlockScroll={unlockSheetScroll}
+                    />
                   )}
 
                   {/* ===== 待办 ===== */}
@@ -355,8 +324,6 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
                       countLabel={pendingCount > 0 ? "待完成" : "全部完成"}
                     />
                     <Composer
-                      value={todoInput}
-                      onChangeText={setTodoInput}
                       placeholder="添加课程待办，比如小组作业..."
                       onSubmit={submitTodo}
                       disabled={busy}
@@ -365,62 +332,13 @@ export const CourseDetailSheet = forwardRef<BottomSheetModal, CourseDetailSheetP
                     {courseTodos.length === 0 ? (
                       <EmptyHint icon="checkbox-outline" text="没有待办，安心上课" />
                     ) : (
-                      <ScrollView
-                        style={styles.listScroll}
-                        contentContainerStyle={styles.list}
-                        nestedScrollEnabled
-                        showsVerticalScrollIndicator
-                        keyboardShouldPersistTaps="handled"
-                        onScrollBeginDrag={lockSheetScroll}
-                        onScrollEndDrag={unlockSheetScroll}
-                        onMomentumScrollEnd={unlockSheetScroll}
-                        onTouchStart={lockSheetScroll}
-                        onTouchEnd={unlockSheetScroll}
-                      >
-                        {courseTodos.map((t) => {
-                          const done = t.status === "done";
-                          return (
-                            <View key={t.id} style={styles.todoCard}>
-                              <Pressable
-                                onPress={() => onToggleTodo(t.id, done ? "pending" : "done")}
-                                hitSlop={8}
-                                style={[styles.todoCheck, done && styles.todoCheckDone]}
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked: done }}
-                                accessibilityLabel={done ? "标记为未完成" : "标记为已完成"}
-                              >
-                                {done ? (
-                                  <Ionicons
-                                    name="checkmark"
-                                    size={14}
-                                    color={lightTokens.color.onBrand}
-                                  />
-                                ) : null}
-                              </Pressable>
-                              <Text
-                                style={[styles.todoText, done && styles.todoTextDone]}
-                                numberOfLines={3}
-                              >
-                                {t.content}
-                              </Text>
-                              <Pressable
-                                onPress={() => void requestDeleteTodo(t.id)}
-                                hitSlop={10}
-                                style={({ pressed }) => [
-                                  styles.iconBtn,
-                                  pressed && styles.iconBtnPressed,
-                                ]}
-                              >
-                                <Ionicons
-                                  name="close"
-                                  size={16}
-                                  color={lightTokens.color.textSecondary}
-                                />
-                              </Pressable>
-                            </View>
-                          );
-                        })}
-                      </ScrollView>
+                      <TodoList
+                        todos={courseTodos}
+                        onToggle={onToggleTodo}
+                        onDelete={requestDeleteTodo}
+                        onLockScroll={lockSheetScroll}
+                        onUnlockScroll={unlockSheetScroll}
+                      />
                     )}
                   </View>
                 </>
@@ -461,27 +379,153 @@ function SectionHeader({
   );
 }
 
+const NoteList = memo(function NoteList({
+  notes,
+  onDelete,
+  onLockScroll,
+  onUnlockScroll,
+}: {
+  notes: CourseNote[];
+  onDelete: (id: string) => Promise<void>;
+  onLockScroll: () => void;
+  onUnlockScroll: () => void;
+}) {
+  return (
+    <ScrollView
+      style={styles.listScroll}
+      contentContainerStyle={styles.list}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator
+      keyboardShouldPersistTaps="handled"
+      onScrollBeginDrag={onLockScroll}
+      onScrollEndDrag={onUnlockScroll}
+      onMomentumScrollEnd={onUnlockScroll}
+    >
+      {notes.map((n) => (
+        <View key={n.id} style={styles.noteCard}>
+          <View style={styles.noteAccent} />
+          <Pressable
+            style={styles.noteBody}
+            onLongPress={() => void onDelete(n.id)}
+            delayLongPress={350}
+          >
+            <Text style={styles.noteText}>{n.content}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void onDelete(n.id)}
+            hitSlop={10}
+            style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+          >
+            <Ionicons name="close" size={16} color={lightTokens.color.textSecondary} />
+          </Pressable>
+        </View>
+      ))}
+    </ScrollView>
+  );
+});
+
+const TodoList = memo(function TodoList({
+  todos,
+  onToggle,
+  onDelete,
+  onLockScroll,
+  onUnlockScroll,
+}: {
+  todos: CourseTodo[];
+  onToggle: (id: string, status: "pending" | "done") => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+  onLockScroll: () => void;
+  onUnlockScroll: () => void;
+}) {
+  return (
+    <ScrollView
+      style={styles.listScroll}
+      contentContainerStyle={styles.list}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator
+      keyboardShouldPersistTaps="handled"
+      onScrollBeginDrag={onLockScroll}
+      onScrollEndDrag={onUnlockScroll}
+      onMomentumScrollEnd={onUnlockScroll}
+    >
+      {todos.map((t) => {
+        const done = t.status === "done";
+        return (
+          <View key={t.id} style={styles.todoCard}>
+            <Pressable
+              onPress={() => void onToggle(t.id, done ? "pending" : "done")}
+              hitSlop={8}
+              style={[styles.todoCheck, done && styles.todoCheckDone]}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: done }}
+              accessibilityLabel={done ? "标记为未完成" : "标记为已完成"}
+            >
+              {done ? (
+                <Ionicons name="checkmark" size={14} color={lightTokens.color.onBrand} />
+              ) : null}
+            </Pressable>
+            <Text style={[styles.todoText, done && styles.todoTextDone]} numberOfLines={3}>
+              {t.content}
+            </Text>
+            <Pressable
+              onPress={() => void onDelete(t.id)}
+              hitSlop={10}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+            >
+              <Ionicons name="close" size={16} color={lightTokens.color.textSecondary} />
+            </Pressable>
+          </View>
+        );
+      })}
+    </ScrollView>
+  );
+});
+
+/**
+ * 非受控 composer：文本与光标交给 BottomSheetTextInput 自己维护。
+ * 受控 value + 每次 onChange 触发的整表重渲，是中文 IME 下光标回跳的常见来源。
+ */
 function Composer({
-  value,
-  onChangeText,
   placeholder,
   onSubmit,
   disabled,
   submitIcon,
 }: {
-  value: string;
-  onChangeText: (v: string) => void;
   placeholder: string;
-  onSubmit: () => void;
+  onSubmit: (text: string) => Promise<void>;
   disabled: boolean;
   submitIcon: keyof typeof Ionicons.glyphMap;
 }) {
-  const canSubmit = value.trim().length > 0 && !disabled;
+  const inputRef = useRef<ElementRef<typeof BottomSheetTextInput>>(null);
+  const textRef = useRef("");
+  const [hasText, setHasText] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const canSubmit = hasText && !disabled && !submitting;
+
+  const handleSubmit = useCallback(async () => {
+    const value = textRef.current.trim();
+    if (!value || disabled || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit(value);
+      textRef.current = "";
+      inputRef.current?.clear();
+      setHasText(false);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [disabled, onSubmit, submitting]);
+
   return (
     <View style={styles.composer}>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
+      <BottomSheetTextInput
+        ref={inputRef}
+        defaultValue=""
+        onChangeText={(value) => {
+          textRef.current = value;
+          const next = value.trim().length > 0;
+          setHasText((prev) => (prev === next ? prev : next));
+        }}
         placeholder={placeholder}
         placeholderTextColor={lightTokens.color.textSecondary}
         style={styles.composerInput}
@@ -490,10 +534,10 @@ function Composer({
         underlineColorAndroid="transparent"
         returnKeyType="done"
         blurOnSubmit
-        onSubmitEditing={onSubmit}
+        onSubmitEditing={() => void handleSubmit()}
       />
       <Pressable
-        onPress={onSubmit}
+        onPress={() => void handleSubmit()}
         disabled={!canSubmit}
         style={({ pressed }) => [
           styles.composerSubmit,

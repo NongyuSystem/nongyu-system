@@ -52,6 +52,7 @@ import { trackClick } from "@/modules/telemetry";
 import { confirm } from "@/components/ui/confirm";
 import { track } from "@/modules/telemetry";
 import { useSessionStore } from "@/stores/session";
+import { isJiaowuSessionExpiredError } from "nongyu-tool-jiaowu";
 import { createThemedStyles } from "@/theme/createThemedStyles";
 
 /** 只读模式下稳定空日程列表，避免每次 render 新建 [] 触发矩阵缓存 effect 死循环 */
@@ -238,6 +239,8 @@ export function CourseScreen() {
   } = useCourseExt();
   const loading = !!studentId && isPending && !data;
   const showError = isError && !data;
+  /** 会话过期导致的失败：给「重新登录教务」入口，而不是只让用户重试 */
+  const courseSessionExpired = showError && isJiaowuSessionExpiredError(error);
 
   const displayCourses = isPeerMode && peer ? peer.courses : courses;
   const displaySchedules = readOnly ? EMPTY_SCHEDULES : schedules;
@@ -259,7 +262,10 @@ export function CourseScreen() {
     const center = Math.min(Math.max(0, viewWeekIndex), Math.max(0, maxWeek - 1)) + 1;
     const scheduleSrc = readOnly || isDiffMode ? null : displaySchedules;
     const courseSrc = isDiffMode && peer ? peer.courses : displayCourses;
-    ensureWeekWindow(cache, center, courseSrc, scheduleSrc, 2);
+    // 一次构建全部周矩阵（maxWeek ≤ 25，成本可忽略）。
+    // 之前用 center ±2 的懒窗口，快速滑到窗口外时该周会短暂是 null：
+    // 整页只剩表头、没有任何卡片/空格 Pressable，用户表现为「课表空白、点格子没反应」。
+    ensureWeekWindow(cache, center, courseSrc, scheduleSrc, Math.max(2, maxWeek));
     // matrixTick 强制在 ensure 后重读 map
     void matrixTick;
     return Array.from({ length: maxWeek }, (_, i) => cache.map.get(i + 1) ?? null);
@@ -722,10 +728,27 @@ export function CourseScreen() {
         <CourseWeekSkeleton />
       ) : showError ? (
         <View style={styles.loading}>
-          <Text style={styles.errorTitle}>获取课表失败</Text>
-          <Text style={styles.hint}>
-            {error instanceof Error ? error.message : "请检查网络后重试"}
+          <Text style={styles.errorTitle}>
+            {courseSessionExpired ? "需要重新登录教务" : "获取课表失败"}
           </Text>
+          <Text style={styles.hint}>
+            {courseSessionExpired
+              ? "教务会话已过期，重新登录后可继续查看课表"
+              : error instanceof Error
+                ? error.message
+                : "请检查网络后重试"}
+          </Text>
+          {courseSessionExpired ? (
+            <Pressable
+              style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.9 }]}
+              onPress={() => {
+                trackClick("course_reauth");
+                router.push("/jiaowu-reauth");
+              }}
+            >
+              <Text style={styles.retryText}>重新登录教务</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.9 }]}
             onPress={() => {
@@ -794,6 +817,7 @@ export function CourseScreen() {
 
       {!readOnly ? (
         <ScheduleFormSheet
+          key={`${editingSchedule?.id ?? "new"}:${scheduleTarget?.weekIndex ?? "-"}:${scheduleTarget?.day ?? "-"}:${scheduleTarget?.startPeriod ?? "-"}`}
           ref={scheduleFormRef}
           schedule={editingSchedule}
           target={scheduleTarget}

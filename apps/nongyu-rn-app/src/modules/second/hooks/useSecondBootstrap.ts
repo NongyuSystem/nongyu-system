@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { loadCredentials, loadSecondPassword } from "@/storage/secureCredentials";
+import { loadSecondPassword, loadStudentId } from "@/storage/secureCredentials";
 import {
   bridgeSetSecondLoginData,
   restoreSecondTokenFromStorage,
@@ -25,10 +25,13 @@ export function useSecondBootstrap() {
 
     (async () => {
       restoreSecondTokenFromStorage();
-      const [creds, secondPassword] = await Promise.all([loadCredentials(), loadSecondPassword()]);
+      const [storedStudentId, secondPassword] = await Promise.all([
+        loadStudentId(),
+        loadSecondPassword(),
+      ]);
       if (cancelled) return;
 
-      const studentId = (creds?.studentId || profileStudentId || "").trim();
+      const studentId = (storedStudentId || profileStudentId || "").trim();
       if (studentId && secondPassword) {
         // 首次登录写入的二课密码 + 学号，供 token 过期时无感重登
         bridgeSetSecondLoginData(studentId, secondPassword);

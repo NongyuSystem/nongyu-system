@@ -123,14 +123,17 @@ export function buildWeekGridWithSchedules(
     if (!scheduleMatches(week, schedule)) continue;
 
     const col = Math.min(7, Math.max(1, schedule.day)) - 1;
-    const startRow = slotIndexFromPeriod(schedule.startPeriod);
+    const rawStartRow = slotIndexFromPeriod(schedule.startPeriod);
     const spanRows = spanRowsFromPeriods(schedule.startPeriod, schedule.endPeriod);
 
+    /**
+     * 日程可能从某门连堂课的「第二行」开始（例如课程 1-4 节、日程 3-4 节）。
+     * 此时起点格是 occupied 占位格；不能直接 continue（否则日程在周视图里凭空消失，
+     * 用户看到格子空白）。改为挂到该连堂 stack 的 primaryRow 上，由 stack 翻牌展示。
+     */
+    const rawCell = grid[rawStartRow]![col];
+    const startRow = rawCell?.kind === "occupied" ? rawCell.primaryRow : rawStartRow;
     const existing = grid[startRow]![col];
-    if (existing?.kind === "occupied") {
-      // 落在连堂占位行：不写入（避免破坏跨行结构）
-      continue;
-    }
 
     if (existing?.kind === "stack") {
       const nextItems = sortStackItems([...existing.items, { type: "schedule", schedule }]);

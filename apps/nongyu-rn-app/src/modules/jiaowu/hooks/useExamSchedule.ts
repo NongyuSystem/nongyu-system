@@ -8,7 +8,17 @@ import { matchSearchQuery } from "@/modules/jiaowu/utils/search";
  * 考试安排数据 + 本地搜索（教务页与课表内嵌共用）
  */
 export function useExamSchedule() {
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    isFetching,
+    isRefetching,
+    refresh,
+    isGated,
+    gatedReason,
+  } = useJiaowuQuery({
     resource: "exam",
     requireAuth: true,
     queryFn: getExamInfo,
@@ -44,6 +54,8 @@ export function useExamSchedule() {
     isFetching,
     isRefetching,
     refresh,
+    isGated,
+    gatedReason,
     draft,
     setDraft,
     searching,

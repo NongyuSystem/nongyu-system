@@ -7,9 +7,10 @@ import {
   type BottomSheetBackdropProps,
   BottomSheetModal,
   BottomSheetScrollView,
+  BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
-import { forwardRef, useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { trackClick } from "@/modules/telemetry";
 import { WEEKDAY_LABELS } from "../model/courseTimes";
 import { COURSE_COLOR_PALETTE } from "../model/colors";
@@ -48,13 +49,21 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
     const isEdit = !!schedule;
     const snapPoints = useMemo(() => ["70%"], []);
 
-    const [title, setTitle] = useState("");
-    const [content, setContent] = useState("");
-    const [location, setLocation] = useState("");
+    /**
+     * 文本字段用 ref + defaultValue（非受控）：
+     * 受控 value 在 BottomSheet + 中文 IME 下会因 JS 重渲竞态把光标回写成旧值，
+     * 用户表现为「打字时光标自动往前跳一格」。非受控后输入法自己维护文本与光标。
+     */
+    const titleRef = useRef("");
+    const contentRef = useRef("");
+    const locationRef = useRef("");
+    const weeksRef = useRef("");
+    /** 只用于保存按钮置灰，不参与文本值，避免每敲一个字整张 sheet 重渲 */
+    const [titleEmpty, setTitleEmpty] = useState(true);
+
     const [day, setDay] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7>(1);
     const [startPeriod, setStartPeriod] = useState(1);
     const [endPeriod, setEndPeriod] = useState(2);
-    const [weeksInput, setWeeksInput] = useState("");
     /** 色板下标；null = 默认无色样式；新建默认 0 */
     const [colorIndex, setColorIndex] = useState<number | null>(0);
     const [saving, setSaving] = useState(false);
@@ -63,25 +72,30 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
 
     useEffect(() => {
       if (schedule) {
-        setTitle(schedule.title);
-        setContent(schedule.content);
-        setLocation(schedule.location);
+        titleRef.current = schedule.title;
+        contentRef.current = schedule.content;
+        locationRef.current = schedule.location;
+        weeksRef.current = schedule.weeksList.length ? schedule.weeksList.join(",") : "";
+        setTitleEmpty(schedule.title.trim().length === 0);
         setDay(schedule.day);
         setStartPeriod(schedule.startPeriod);
         setEndPeriod(schedule.endPeriod);
-        setWeeksInput(schedule.weeksList.length ? schedule.weeksList.join(",") : "");
         setColorIndex(schedule.colorIndex ?? null);
       } else if (target) {
-        setTitle("");
-        setContent("");
-        setLocation("");
+        titleRef.current = "";
+        contentRef.current = "";
+        locationRef.current = "";
+        weeksRef.current = "";
+        setTitleEmpty(true);
         setDay(target.day);
         setStartPeriod(target.startPeriod);
         setEndPeriod(target.endPeriod);
-        setWeeksInput("");
         setColorIndex(0);
       }
     }, [schedule, target]);
+
+    /** 每次打开都换 key，确保 defaultValue 重新生效、也不残留上一次的编辑文本 */
+    const formKey = `${schedule?.id ?? "new"}:${schedule ? "edit" : `${target?.weekIndex ?? "-"}:${target?.day ?? "-"}:${target?.startPeriod ?? "-"}`}`;
 
     const renderBackdrop = useCallback(
       (props: BottomSheetBackdropProps) => (
@@ -99,10 +113,11 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
       onDismiss();
     }, [onDismiss]);
 
-    const canSave = title.trim().length > 0 && startPeriod <= endPeriod && !saving;
+    const canSave = !titleEmpty && startPeriod <= endPeriod && !saving;
 
     const handleSave = useCallback(async () => {
-      if (!canSave) return;
+      const title = titleRef.current.trim();
+      if (!title || startPeriod > endPeriod || saving) return;
       trackClick("course_schedule_save");
       setSaving(true);
       try {
@@ -110,26 +125,26 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
         const entry: ScheduleEntry = schedule
           ? {
               ...schedule,
-              title: title.trim(),
-              content: content.trim(),
-              location: location.trim(),
+              title,
+              content: contentRef.current.trim(),
+              location: locationRef.current.trim(),
               day,
               startPeriod,
               endPeriod,
-              weeksList: parseWeeksInput(weeksInput),
+              weeksList: parseWeeksInput(weeksRef.current),
               colorIndex,
               updatedAt: now,
             }
           : {
               id: newCourseExtId(),
               studentId,
-              title: title.trim(),
-              content: content.trim(),
-              location: location.trim(),
+              title,
+              content: contentRef.current.trim(),
+              location: locationRef.current.trim(),
               day,
               startPeriod,
               endPeriod,
-              weeksList: parseWeeksInput(weeksInput),
+              weeksList: parseWeeksInput(weeksRef.current),
               colorIndex,
               createdAt: now,
               updatedAt: now,
@@ -138,20 +153,7 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
       } finally {
         setSaving(false);
       }
-    }, [
-      canSave,
-      colorIndex,
-      content,
-      day,
-      endPeriod,
-      location,
-      onSubmit,
-      schedule,
-      startPeriod,
-      studentId,
-      title,
-      weeksInput,
-    ]);
+    }, [colorIndex, day, endPeriod, onSubmit, saving, schedule, startPeriod, studentId]);
 
     const handleDelete = useCallback(async () => {
       if (!schedule || !onDelete) return;
@@ -176,6 +178,9 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
         snapPoints={snapPoints}
         enableDynamicSizing={false}
         enablePanDownToClose
+        keyboardBehavior="interactive"
+        android_keyboardInputMode="adjustResize"
+        enableBlurKeyboardOnGesture
         onChange={handleSheetChange}
         onDismiss={handleDismiss}
         backdropComponent={renderBackdrop}
@@ -193,9 +198,14 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
               <Text style={styles.header}>{isEdit ? "编辑日程" : "新增日程"}</Text>
 
               <Text style={styles.label}>标题</Text>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
+              <BottomSheetTextInput
+                key={`${formKey}:title`}
+                defaultValue={schedule?.title ?? ""}
+                onChangeText={(v) => {
+                  titleRef.current = v;
+                  const empty = v.trim().length === 0;
+                  setTitleEmpty((prev) => (prev === empty ? prev : empty));
+                }}
                 placeholder="日程标题"
                 placeholderTextColor={t.color.textSecondary}
                 style={styles.input}
@@ -203,9 +213,12 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
               />
 
               <Text style={styles.label}>地点</Text>
-              <TextInput
-                value={location}
-                onChangeText={setLocation}
+              <BottomSheetTextInput
+                key={`${formKey}:location`}
+                defaultValue={schedule?.location ?? ""}
+                onChangeText={(v) => {
+                  locationRef.current = v;
+                }}
                 placeholder="可选"
                 placeholderTextColor={t.color.textSecondary}
                 style={styles.input}
@@ -213,9 +226,12 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
               />
 
               <Text style={styles.label}>备注</Text>
-              <TextInput
-                value={content}
-                onChangeText={setContent}
+              <BottomSheetTextInput
+                key={`${formKey}:content`}
+                defaultValue={schedule?.content ?? ""}
+                onChangeText={(v) => {
+                  contentRef.current = v;
+                }}
                 placeholder="可选"
                 placeholderTextColor={t.color.textSecondary}
                 style={[styles.input, styles.textArea]}
@@ -282,9 +298,12 @@ export const ScheduleFormSheet = forwardRef<BottomSheetModal, ScheduleFormSheetP
               </View>
 
               <Text style={styles.label}>教学周（逗号分隔，留空=全周）</Text>
-              <TextInput
-                value={weeksInput}
-                onChangeText={setWeeksInput}
+              <BottomSheetTextInput
+                key={`${formKey}:weeks`}
+                defaultValue={schedule?.weeksList.length ? schedule.weeksList.join(",") : ""}
+                onChangeText={(v) => {
+                  weeksRef.current = v;
+                }}
                 placeholder="如 1,3,5"
                 placeholderTextColor={t.color.textSecondary}
                 style={styles.input}

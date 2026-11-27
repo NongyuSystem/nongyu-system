@@ -3,6 +3,7 @@ import { loadCredentials } from "@/storage/secureCredentials";
 import { loadSessionSnapshot } from "@/storage/mmkv";
 import { useSessionStore, type SessionProfile } from "@/stores/session";
 import {
+  bridgePrepareJiaowuTransport,
   bridgeSetLoginData,
   restoreAspCookieFromStorage,
 } from "@/modules/jiaowu/auth/jiaowuSession";
@@ -60,10 +61,15 @@ export function useJiaowuBootstrap() {
 
     (async () => {
       try {
+        // 传输模式跟随「校外访问」全局偏好：开启则探测后按结果决定，关闭则恒定直连。
+        // 登录页改动的开关会写进 MMKV，这里保证冷启动后仍然生效（登录时选了 VPN，进去后一直走 VPN）。
+        void bridgePrepareJiaowuTransport();
+
         const creds = await loadCredentials();
         if (cancelled) return;
 
         if (creds) {
+          // 密码可能为空串（手机验证码登录留下的空字段），仅回填内存，不参与登录态
           bridgeSetLoginData(creds.studentId, creds.password);
           restoreAspCookieFromStorage();
           const snapshot = loadSessionSnapshot();

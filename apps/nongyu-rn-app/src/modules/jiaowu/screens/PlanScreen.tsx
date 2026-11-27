@@ -12,7 +12,17 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function PlanScreen() {
   const styles = useStyles();
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    isFetching,
+    isRefetching,
+    refresh,
+    isGated,
+    gatedReason,
+  } = useJiaowuQuery({
     resource: "plan",
     requireAuth: true,
     queryFn: getPlanInfo,
@@ -30,6 +40,8 @@ export function PlanScreen() {
   return (
     <JiaowuPageShell
       title="培养方案"
+      isGated={isGated}
+      gatedReason={gatedReason}
       loading={isPending && !data}
       error={isError && !data}
       errorMessage={error instanceof Error ? error.message : undefined}

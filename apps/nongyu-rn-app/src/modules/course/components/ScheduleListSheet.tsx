@@ -163,13 +163,27 @@ export function ScheduleListSheet({
   );
 }
 
+/**
+ * 绝对铺满的定位常量。
+ *
+ * RN 0.86 的类型定义中已移除 `StyleSheet.absoluteFillObject`（只保留 `absoluteFill`），
+ * 而这里需要在样式对象里展开（不是套用注册样式），故显式声明同形对象。
+ */
+const ABSOLUTE_FILL = {
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+} as const;
+
 const useStyles = createThemedStyles((t) => ({
   root: {
     flex: 1,
     justifyContent: "flex-end",
   },
   mask: {
-    ...StyleSheet.absoluteFillObject,
+    ...ABSOLUTE_FILL,
     backgroundColor: "rgba(15, 23, 42, 0.45)",
   },
   sheet: {

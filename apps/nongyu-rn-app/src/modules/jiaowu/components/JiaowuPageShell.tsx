@@ -21,6 +21,8 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
 import { JiaowuListSkeleton } from "./JiaowuListSkeleton";
 import { JiaowuErrorView } from "./JiaowuErrorView";
 import { JiaowuEmptyView } from "./JiaowuEmptyView";
+import { useJiaowuSessionExpired } from "@/modules/jiaowu/auth/sessionExpiredStore";
+import type { JiaowuGatedReason } from "@/modules/jiaowu/hooks/useJiaowuQuery";
 
 export type JiaowuPageSearchProps = {
   value: string;
@@ -52,6 +54,13 @@ type JiaowuPageShellProps = {
   headerRight?: ReactNode;
   /** 传入则展示本地搜索条（加载/错误态不展示） */
   search?: JiaowuPageSearchProps;
+  /**
+   * 请求被门控（未登录 / 会话过期，压根没发请求）。
+   * 置位时**优先**渲染重登入口，不能停在骨架屏。
+   */
+  isGated?: boolean;
+  /** 门控原因：决定主按钮走「去登录」还是「重新登录教务」 */
+  gatedReason?: JiaowuGatedReason | null;
 };
 
 /**
@@ -72,6 +81,8 @@ export function JiaowuPageShell({
   contentStyle,
   headerRight,
   search,
+  isGated = false,
+  gatedReason = null,
 }: JiaowuPageShellProps) {
   const styles = useStyles();
   const t = useThemeTokens();
@@ -79,6 +90,8 @@ export function JiaowuPageShell({
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const { visible: showScrollTop, onScroll: onScrollTopVisibility } = useScrollToTopVisibility();
+  /** 教务会话过期：失败态换成「重新登录教务」按钮，由用户主动跳转 */
+  const sessionExpired = useJiaowuSessionExpired();
 
   const onPressScrollTop = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -86,15 +99,40 @@ export function JiaowuPageShell({
   }, [onRefresh]);
 
   let body: ReactNode = children;
-  if (loading) {
+  if (isGated) {
+    // 门控态：请求根本没发出，永远等不到结果，必须优先于骨架屏
+    body =
+      gatedReason === "session-expired" ? (
+        <JiaowuErrorView
+          message="教务会话已过期，需要重新登录后才能继续使用校内功能"
+          primaryActionLabel="重新登录教务"
+          onPrimaryAction={() => router.push("/jiaowu-reauth")}
+        />
+      ) : (
+        <JiaowuErrorView
+          message="登录农屿账号后才能查看教务数据"
+          primaryActionLabel="去登录"
+          onPrimaryAction={() => router.push("/login")}
+        />
+      );
+  } else if (loading) {
     body = <JiaowuListSkeleton />;
   } else if (error) {
-    body = <JiaowuErrorView onRetry={onRetry} message={errorMessage} />;
+    body = sessionExpired ? (
+      <JiaowuErrorView
+        message={errorMessage || "教务会话已过期，需要重新登录后才能继续使用校内功能"}
+        primaryActionLabel="重新登录教务"
+        onPrimaryAction={() => router.push("/jiaowu-reauth")}
+        onRetry={onRetry}
+      />
+    ) : (
+      <JiaowuErrorView onRetry={onRetry} message={errorMessage} />
+    );
   } else if (empty) {
     body = <JiaowuEmptyView text={emptyText} />;
   }
 
-  const showSearch = !!search && !loading && !error;
+  const showSearch = !!search && !loading && !error && !isGated;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -116,7 +154,7 @@ export function JiaowuPageShell({
         <View style={styles.headerRight}>{headerRight}</View>
       </View>
 
-      {fetchingHint ? (
+      {fetchingHint && !isGated ? (
         <View style={styles.fetchingBar}>
           <ActivityIndicator size="small" color={t.color.brand} />
           <Text style={styles.fetchingText}>更新中…</Text>
@@ -161,7 +199,8 @@ export function JiaowuPageShell({
           onScroll={onScrollTopVisibility}
           scrollEventThrottle={16}
           refreshControl={
-            onRefresh ? (
+            // 门控态没有可刷新的请求，别给一个空转的转圈
+            onRefresh && !isGated ? (
               <RefreshControl
                 refreshing={!!refreshing}
                 onRefresh={onRefresh}

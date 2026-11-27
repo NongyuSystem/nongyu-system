@@ -13,6 +13,8 @@ import { CourseWidgetSyncHost } from "@/modules/course/widget/CourseWidgetSyncHo
 import { PostRepliesPollerHost } from "@/modules/center/PostRepliesPollerHost";
 import { WechatBootstrapHost } from "@/lib/wechat/WechatBootstrapHost";
 import { CampusWeatherBootstrapHost } from "@/modules/weather/CampusWeatherBootstrapHost";
+import { AppUpdateHost } from "@/modules/app-update";
+import { ota } from "@/modules/ota";
 
 // 启动时注册 Agent 工具的内联渲染组件（Generative UI）
 import "@/agent-ui/register";
@@ -44,8 +46,11 @@ function SessionBootstrapGate({ children }: { children: ReactNode }) {
 
 /**
  * 根布局：Provider、冷启动、未登录门禁与导航栈
+ *
+ * 注意：导出的是被 OTA `wrapRoot` 包装后的组件。
+ * 未配置 OTA（`EXPO_PUBLIC_OTA_BASE_URL` 为空）时 wrapRoot 原样返回，不影响启动。
  */
-export default function RootLayout() {
+function RootLayout() {
   return (
     <AppProviders>
       <AppErrorBoundary>
@@ -58,6 +63,8 @@ export default function RootLayout() {
             <AgentChatRuntimeHost />
             <CourseWidgetSyncHost />
             <PostRepliesPollerHost />
+            {/* 壳子（APK）更新：登录后挂载，启动静默检查 + 全局安装弹窗 */}
+            <AppUpdateHost />
             <Stack
               screenOptions={{
                 headerStyle: { backgroundColor: lightTokens.color.brandMuted },
@@ -70,6 +77,10 @@ export default function RootLayout() {
                 options={{ title: "登录", headerShown: false, gestureEnabled: false }}
               />
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen
+                name="jiaowu-reauth"
+                options={{ title: "重新登录教务", headerShown: false, presentation: "card" }}
+              />
               <Stack.Screen
                 name="ai"
                 options={{
@@ -160,6 +171,10 @@ export default function RootLayout() {
                 options={{ title: "网页跳转", headerShown: false }}
               />
               <Stack.Screen
+                name="mine/settings/webvpn"
+                options={{ title: "校外访问", headerShown: false }}
+              />
+              <Stack.Screen
                 name="mine/settings/theme"
                 options={{ title: "主题与外观", headerShown: false }}
               />
@@ -186,3 +201,6 @@ export default function RootLayout() {
     </AppProviders>
   );
 }
+
+/** 根组件接入自建 OTA：启用时启动检查 + 静默下载，下次冷启动生效 */
+export default ota.wrapRoot(RootLayout);

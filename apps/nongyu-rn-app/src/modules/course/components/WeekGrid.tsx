@@ -145,7 +145,14 @@ export function WeekGrid({
     });
   };
 
-  const spanCardHeight = (span: number) => effectiveRowHeight * span + ROW_GAP * (span - 1) - 4;
+  /**
+   * 连堂块总高（含跨行行缝）：绝对定位层的 top 与卡片高度共用这一套行高，
+   * 保证与行渲染（minHeight + marginBottom）严格对齐
+   */
+  const spanBlockHeight = (span: number) => effectiveRowHeight * span + ROW_GAP * (span - 1);
+
+  /** 卡片实际高度：块高去掉上下各 2px 内边距（与行内 cell 的 padding 一致） */
+  const spanCardHeight = (span: number) => spanBlockHeight(span) - 4;
 
   const openDetail = (item: StackItem) => {
     if (item.type === "course") onCoursePress(item.course);
@@ -214,128 +221,156 @@ export function WeekGrid({
           scrollEnabled={!fillViewport}
           showsVerticalScrollIndicator={!fillViewport}
         >
-          {grid.map((row, rIdx) => {
-            const rowSpanBoost = row.some((c) => c?.kind === "stack" && c.spanRows > 1);
-            const isLastRow = rIdx === grid.length - 1;
-            return (
-              <View
-                key={rIdx}
-                style={[
-                  styles.row,
-                  {
-                    minHeight: effectiveRowHeight,
-                    marginBottom: isLastRow ? 0 : ROW_GAP,
-                    zIndex: rowSpanBoost ? 4 : 1,
-                    elevation: rowSpanBoost ? 4 : 0,
-                  },
-                ]}
-              >
-                <View style={[styles.cell, styles.timeCell, { height: effectiveRowHeight }]}>
-                  <View style={styles.timeSlot}>
-                    <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2]?.start}</Text>
-                    <Text style={styles.timeIndex}>{rIdx * 2 + 1}</Text>
-                    <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2]?.end}</Text>
+          {/* 相对定位容器：行列表 + 连堂卡绝对定位层（top 由同一套行高算出） */}
+          <View style={styles.gridBody}>
+            {grid.map((row, rIdx) => {
+              const isLastRow = rIdx === grid.length - 1;
+              return (
+                <View
+                  key={rIdx}
+                  style={[
+                    styles.row,
+                    {
+                      minHeight: effectiveRowHeight,
+                      marginBottom: isLastRow ? 0 : ROW_GAP,
+                    },
+                  ]}
+                >
+                  <View style={[styles.cell, styles.timeCell, { height: effectiveRowHeight }]}>
+                    <View style={styles.timeSlot}>
+                      <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2]?.start}</Text>
+                      <Text style={styles.timeIndex}>{rIdx * 2 + 1}</Text>
+                      <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2]?.end}</Text>
+                    </View>
+                    <View style={styles.timeSlot}>
+                      <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2 + 1]?.start}</Text>
+                      <Text style={styles.timeIndex}>{rIdx * 2 + 2}</Text>
+                      <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2 + 1]?.end}</Text>
+                    </View>
                   </View>
-                  <View style={styles.timeSlot}>
-                    <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2 + 1]?.start}</Text>
-                    <Text style={styles.timeIndex}>{rIdx * 2 + 2}</Text>
-                    <Text style={styles.timeValue}>{COURSE_TIMES[rIdx * 2 + 1]?.end}</Text>
-                  </View>
-                </View>
 
-                {row.map((cell, cIdx) => {
-                  const tint = overlayColor(diffOverlay?.[rIdx]?.[cIdx]);
-                  const tintStyle = tint ? { backgroundColor: tint, borderRadius: 6 } : null;
+                  {/* 行内只画 occupied 占位 / 空格；stack 卡交给下方绝对定位层，避免被子格裁剪 */}
+                  {row.map((cell, cIdx) => {
+                    const tint = overlayColor(diffOverlay?.[rIdx]?.[cIdx]);
+                    const tintStyle = tint ? { backgroundColor: tint, borderRadius: 6 } : null;
 
-                  if (cell?.kind === "occupied") {
-                    return (
-                      <View
-                        key={cIdx}
-                        pointerEvents="none"
-                        style={[
-                          styles.cell,
-                          { width: cellWidth, height: effectiveRowHeight },
-                          tintStyle,
-                        ]}
-                      />
-                    );
-                  }
-                  if (cell?.kind === "stack") {
-                    const span = cell.spanRows;
-                    const cardHeight = spanCardHeight(span);
-                    const day = (cIdx + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
-                    const key = stackKey(weekIndex, day, rIdx);
-                    const front = stackFrontIndex.get(key) ?? 0;
-                    const startPeriod = rIdx * 2 + 1;
-                    const endPeriod = startPeriod + span * 2 - 1;
-                    return (
-                      <View
-                        key={cIdx}
-                        style={[
-                          styles.cell,
-                          styles.spanHost,
-                          {
-                            width: cellWidth,
-                            height: effectiveRowHeight,
-                            zIndex: span > 1 ? 2 : 1,
-                          },
-                          tintStyle,
-                        ]}
-                      >
-                        <StackedCellCard
-                          items={cell.items}
-                          height={cardHeight}
-                          fontScale={fontScale}
-                          frontIndex={front}
-                          onFrontIndexChange={(index) => onStackFrontIndexChange(key, index)}
-                          onOpenDetail={openDetail}
-                          attendanceSessionBySlot={attendanceSessionBySlot}
-                          weekNumber={weekNumber}
-                          onLongPressAdd={
-                            readOnly
-                              ? undefined
-                              : () =>
-                                  setActionTarget({
-                                    weekIndex,
-                                    day,
-                                    startPeriod,
-                                    endPeriod: Math.min(10, endPeriod),
-                                  })
-                          }
+                    if (cell?.kind === "occupied") {
+                      // 连堂占位格：不响应点击，避免整段被误判为空白格
+                      return (
+                        <View
+                          key={cIdx}
+                          pointerEvents="none"
+                          style={[
+                            styles.cell,
+                            { width: cellWidth, height: effectiveRowHeight },
+                            tintStyle,
+                          ]}
                         />
-                      </View>
-                    );
-                  }
-                  if (readOnly) {
+                      );
+                    }
+                    if (cell?.kind === "stack") {
+                      // 卡片由绝对定位层绘制，但行内必须保留占位宽度：
+                      // 否则后续空格的 Pressable 会整体左移，导致「周末点不了 / 点周二却默认周五」。
+                      return (
+                        <View
+                          key={cIdx}
+                          pointerEvents="none"
+                          style={{ width: cellWidth, height: effectiveRowHeight }}
+                        />
+                      );
+                    }
+                    if (readOnly) {
+                      return (
+                        <View
+                          key={cIdx}
+                          style={[
+                            styles.cell,
+                            styles.emptyCell,
+                            { width: cellWidth, height: effectiveRowHeight },
+                            tintStyle,
+                          ]}
+                        />
+                      );
+                    }
                     return (
-                      <View
+                      <Pressable
                         key={cIdx}
-                        style={[
+                        onPress={() => handleEmptyPress(rIdx, cIdx)}
+                        style={({ pressed }) => [
                           styles.cell,
                           styles.emptyCell,
                           { width: cellWidth, height: effectiveRowHeight },
                           tintStyle,
+                          pressed && styles.emptyCellPressed,
                         ]}
                       />
                     );
-                  }
+                  })}
+                </View>
+              );
+            })}
+
+            {/*
+             * 连堂卡绝对定位层：卡片自身按 spanCardHeight 撑满多行，
+             * 不再依赖「一行高子格 + 溢出」显示，规避 Android 父容器 clipChildren 裁剪。
+             * box-none：本层不拦截触摸，空白格 Pressable 与卡片手势均正常。
+             */}
+            <View style={styles.stackLayer} pointerEvents="box-none">
+              {grid.map((row, rIdx) =>
+                row.map((cell, cIdx) => {
+                  if (cell?.kind !== "stack") return null;
+                  const span = cell.spanRows;
+                  const day = (cIdx + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                  const key = stackKey(weekIndex, day, rIdx);
+                  const front = stackFrontIndex.get(key) ?? 0;
+                  const startPeriod = rIdx * 2 + 1;
+                  const endPeriod = startPeriod + span * 2 - 1;
+                  // diff 叠色随卡片一起落到绝对定位层
+                  const tint = overlayColor(diffOverlay?.[rIdx]?.[cIdx]);
+                  const tintStyle = tint ? { backgroundColor: tint, borderRadius: 6 } : null;
                   return (
-                    <Pressable
-                      key={cIdx}
-                      onPress={() => handleEmptyPress(rIdx, cIdx)}
-                      style={({ pressed }) => [
-                        styles.cell,
-                        styles.emptyCell,
-                        { width: cellWidth, height: effectiveRowHeight },
+                    <View
+                      key={`stack-${rIdx}-${cIdx}`}
+                      style={[
+                        styles.stackHost,
+                        {
+                          top: rIdx * (effectiveRowHeight + ROW_GAP),
+                          left: TIME_COL_WIDTH + cIdx * cellWidth,
+                          width: cellWidth,
+                          height: spanBlockHeight(span),
+                          zIndex: 10,
+                          elevation: 10,
+                        },
                         tintStyle,
-                        pressed && styles.emptyCellPressed,
                       ]}
-                    />
+                    >
+                      <StackedCellCard
+                        items={cell.items}
+                        height={spanCardHeight(span)}
+                        fontScale={fontScale}
+                        frontIndex={front}
+                        onFrontIndexChange={(index) => onStackFrontIndexChange(key, index)}
+                        onOpenDetail={openDetail}
+                        attendanceSessionBySlot={attendanceSessionBySlot}
+                        weekNumber={weekNumber}
+                        onLongPressAdd={
+                          readOnly
+                            ? undefined
+                            : () =>
+                                setActionTarget({
+                                  weekIndex,
+                                  day,
+                                  startPeriod,
+                                  endPeriod: Math.min(10, endPeriod),
+                                })
+                        }
+                      />
+                    </View>
                   );
-                })}
-              </View>
-            );
-          })}
+                }),
+              )}
+            </View>
+          </View>
         </ScrollView>
       </View>
 
@@ -368,8 +403,28 @@ const useStyles = createThemedStyles((t) => ({
     backgroundColor: "transparent",
     marginBottom: 4,
   },
+  /** 行列表 + 绝对定位层的相对定位容器 */
+  gridBody: {
+    position: "relative",
+  },
   row: {
     flexDirection: "row",
+  },
+  /**
+   * 连堂卡层：铺满行区域（与行总高一致），
+   * 自身尺寸完整，卡片不会因为父级尺寸不足被 Android clipChildren 裁掉
+   */
+  stackLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  /** 单张连堂卡的定位壳：padding 与行内 cell 一致，左右上下留白不变 */
+  stackHost: {
+    position: "absolute",
+    padding: 2,
   },
   headerCell: {
     paddingVertical: 10,
@@ -381,9 +436,6 @@ const useStyles = createThemedStyles((t) => ({
     padding: 2,
     justifyContent: "flex-start",
     overflow: "visible",
-  },
-  spanHost: {
-    justifyContent: "flex-start",
   },
   timeCell: {
     width: TIME_COL_WIDTH,

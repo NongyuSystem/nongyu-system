@@ -12,7 +12,17 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function ProgressScreen() {
   const styles = useStyles();
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    isFetching,
+    isRefetching,
+    refresh,
+    isGated,
+    gatedReason,
+  } = useJiaowuQuery({
     resource: "progress",
     requireAuth: true,
     queryFn: getProgressInfo,
@@ -27,6 +37,8 @@ export function ProgressScreen() {
   return (
     <JiaowuPageShell
       title="学业进度"
+      isGated={isGated}
+      gatedReason={gatedReason}
       loading={isPending && !data}
       error={isError && !data}
       errorMessage={error instanceof Error ? error.message : undefined}

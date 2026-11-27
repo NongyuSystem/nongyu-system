@@ -102,7 +102,17 @@ function TermSection({ group, expanded, onToggle }: TermSectionProps) {
  */
 export function ScoreScreen() {
   const styles = useStyles();
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const {
+    data,
+    isPending,
+    isError,
+    error,
+    isFetching,
+    isRefetching,
+    refresh,
+    isGated,
+    gatedReason,
+  } = useJiaowuQuery({
     resource: "score",
     requireAuth: true,
     queryFn: getScoreInfo,
@@ -143,6 +153,8 @@ export function ScoreScreen() {
   return (
     <JiaowuPageShell
       title="成绩查询"
+      isGated={isGated}
+      gatedReason={gatedReason}
       loading={isPending && !data}
       error={isError && !data}
       errorMessage={error instanceof Error ? error.message : undefined}

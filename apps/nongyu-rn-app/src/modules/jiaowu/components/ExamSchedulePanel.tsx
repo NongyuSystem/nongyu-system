@@ -18,6 +18,8 @@ import { JiaowuErrorView } from "./JiaowuErrorView";
 import { JiaowuEmptyView } from "./JiaowuEmptyView";
 import { ExamScheduleList } from "./ExamScheduleList";
 import { useExamSchedule } from "../hooks/useExamSchedule";
+import { useJiaowuSessionExpired } from "@/modules/jiaowu/auth/sessionExpiredStore";
+import { router } from "expo-router";
 
 /**
  * 课表 Tab 内嵌的考试安排面板（自带搜索与下拉刷新，无教务返回顶栏）
@@ -28,6 +30,7 @@ export function ExamSchedulePanel() {
   const scrollRef = useRef<ScrollView>(null);
   const { visible: showScrollTop, onScroll: onScrollTopVisibility } = useScrollToTopVisibility();
   const exam = useExamSchedule();
+  const sessionExpired = useJiaowuSessionExpired();
 
   const onPressScrollTop = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -37,7 +40,7 @@ export function ExamSchedulePanel() {
   const loading = exam.isPending && !exam.data;
   const error = exam.isError && !exam.data;
   const empty = (!!exam.data && exam.list.length === 0) || exam.noSearchHit;
-  const emptyText = exam.noSearchHit ? "未找到相关结果" : "暂无考试安排";
+  const emptyText = exam.noSearchHit ? "未找到相关结果" : "暂无考试安排，请临近考试再来看吧";
   const showSearch = exam.hasData && !loading && !error;
 
   let body = <ExamScheduleList items={exam.filtered} />;
@@ -46,7 +49,15 @@ export function ExamSchedulePanel() {
     body = (
       <JiaowuErrorView
         onRetry={exam.refresh}
-        message={exam.error instanceof Error ? exam.error.message : undefined}
+        message={
+          sessionExpired
+            ? "教务会话已过期，重新登录后可继续查看考试安排"
+            : exam.error instanceof Error
+              ? exam.error.message
+              : undefined
+        }
+        primaryActionLabel={sessionExpired ? "重新登录教务" : undefined}
+        onPrimaryAction={sessionExpired ? () => router.push("/jiaowu-reauth") : undefined}
       />
     );
   } else if (empty) body = <JiaowuEmptyView text={emptyText} />;
