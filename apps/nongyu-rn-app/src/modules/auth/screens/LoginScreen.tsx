@@ -12,11 +12,15 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  * 登录页欢迎语：时段问候 + 固定副文案
  */
 function buildLoginWelcome(): string {
-  return `${guestGreeting()}，很高兴在120岁的川农和可爱的你在农屿相遇，请你使用川农教务账号登录农屿`;
+  return `${guestGreeting()}，很高兴在120岁的川农和可爱的你在农屿相遇，请你使用川农统一认证账号登录农屿`;
 }
 
 /**
- * 全局登录页：高级简约入口（无 App 图标）
+ * 全局登录页：只保留「川农统一认证」一条登录路径。
+ *
+ * 农屿自有登录体系（学号 + 农屿密码）已于 2026-11-01 撤下：
+ * 详见 docs/versions/农屿自有登录-尝试记录与后续方案.md
+ * 恢复时把 `农屿登录` 板块与新接口一起加回（后端有 feature flag 控制）。
  */
 export function LoginScreen() {
   const styles = useStyles();

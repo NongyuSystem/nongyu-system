@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/toast";
 import { appAuthLogin, appAuthLogout } from "@/api/appAuth";
 import { parseAppUserRole } from "@/api/parseAppUserRole";
 import { clearAgentConfig } from "@/storage/agentConfig";
-import { clearCredentials, saveCredentials } from "@/storage/secureCredentials";
+import { clearCredentials, loadCredentials, saveCredentials } from "@/storage/secureCredentials";
 import { clearSessionSnapshot, clearAiTipMuted, saveSessionSnapshot } from "@/storage/mmkv";
 import { trackClick, shutdownForLogout } from "@/modules/telemetry";
 import { loadCourses } from "@/modules/course/data/courseRepository";
@@ -18,17 +18,24 @@ import { personalInfoToSessionProfile } from "@/modules/jiaowu/auth/personalInfo
 import { invalidateNongyuAgent } from "@/agent/agent";
 import { clearAgentChatSessions } from "@/agent/session";
 import {
-  bridgeJiaowuLogin,
+  bridgeJiaowuLoginByCas,
+  bridgeJiaowuLoginByPhone,
+  bridgeLoginWebVpnPortal,
   bridgeSetLoginData,
   clearJiaowuToolSession,
   persistCurrentAspCookie,
 } from "./jiaowuSession";
+import { clearJiaowuSessionExpired } from "@/modules/jiaowu/auth/sessionExpiredStore";
 import { clearSecondToolSession } from "@/modules/second/auth/secondSession";
 import { refreshSecondAuthFlag } from "@/modules/second/hooks/useSecondAuth";
 
 export type PerformJiaowuLoginInput = {
   studentId: string;
   password: string;
+  /** 用户看图输入的图形验证码 */
+  captchaCode: string;
+  /** 与验证码配套的 uuid（取图时获得） */
+  captchaUuid: string;
   queryClient?: QueryClient;
 };
 
@@ -37,30 +44,72 @@ export type PerformJiaowuLoginResult = {
   message?: string;
   /** Node 登录是否成功（失败不影响本地教务会话） */
   nodeOk: boolean;
+  /** 需要立刻换一张验证码（验证码错误/过期时置位） */
+  needRefreshCaptcha?: boolean;
+  /** WebVPN 门户已登录，但教务会话还要再输一次验证码 */
+  needJiaowuCaptcha?: boolean;
 };
 
 /**
- * 完整登录流程：教务校验 → 档案 →（best-effort）Node → 持久化
+ * 完整登录流程：统一身份认证校验 → 档案 →（best-effort）Node → 持久化
+ *
+ * 教务系统自 2026-10-23 起取消首页账号密码登录，只能走统一身份认证（CAS）；
+ * 每次登录都必须带一次用户输入的图形验证码，因此本流程无法在后台静默完成。
  */
 export async function performJiaowuLogin(
   input: PerformJiaowuLoginInput,
 ): Promise<PerformJiaowuLoginResult> {
-  const { studentId, password, queryClient } = input;
+  const { studentId, password, captchaCode, captchaUuid, queryClient } = input;
   const trimmedId = studentId.trim();
   const trimmedPwd = password.trim();
+  const trimmedCode = captchaCode.trim();
 
   if (!trimmedId || !trimmedPwd) {
     return { ok: false, message: "请输入学号和密码", nodeOk: false };
   }
+  if (!trimmedCode) {
+    return { ok: false, message: "请输入图形验证码", nodeOk: false };
+  }
 
-  const loginResult = await bridgeJiaowuLogin(trimmedId, trimmedPwd);
+  const loginResult = await bridgeJiaowuLoginByCas({
+    studentId: trimmedId,
+    password: trimmedPwd,
+    captchaCode: trimmedCode,
+    captchaUuid,
+  });
   if (!loginResult.success) {
     return {
       ok: false,
       message: loginResult.message || "教务登录失败",
       nodeOk: false,
+      needRefreshCaptcha: loginResult.needRefreshCaptcha,
     };
   }
+
+  return finalizeJiaowuLogin({
+    studentId: trimmedId,
+    password: trimmedPwd,
+    savePassword: true,
+    queryClient,
+  });
+}
+
+/**
+ * 登录收尾：拿档案 → 农场屿 Token → 持久化 → 预热课表。
+ *
+ * 账密（CAS）与手机短信两条路径最终都汇到这里，避免行为分叉。
+ *
+ * 注意：**不保存教务密码**，只落学号（见 storage/secureCredentials.ts 的说明）。
+ */
+async function finalizeJiaowuLogin(input: {
+  studentId: string;
+  /** 登录时用户输入的教务密码（手机验证码路径为空串） */
+  password: string;
+  /** 是否真的存下密码：只有"学号密码"登录才写非空值 */
+  savePassword: boolean;
+  queryClient?: QueryClient;
+}): Promise<PerformJiaowuLoginResult> {
+  const { studentId: trimmedId, password: trimmedPwd, savePassword, queryClient } = input;
 
   const personal = await getPersonalInfo();
   if (!personal.success || !personal.result) {
@@ -97,7 +146,6 @@ export async function performJiaowuLogin(
       className: profile.className,
       grade: profile.grade,
       gender: profile.gender,
-      hometown: profile.hometown,
       campus: profile.campus,
     });
     token = auth.token;
@@ -110,11 +158,27 @@ export async function performJiaowuLogin(
     });
   }
 
-  await saveCredentials(trimmedId, trimmedPwd);
-  bridgeSetLoginData(trimmedId, trimmedPwd);
-  persistCurrentAspCookie();
-  saveSessionSnapshot(JSON.stringify(profile), token, role);
+  if (!profile.studentId) {
+    return {
+      ok: false,
+      message: "未能从教务档案中获取学号，请改用学号密码方式登录",
+      nodeOk: false,
+    };
+  }
 
+  // 持久化顺序与迁移前（4.0.4）保持一致：**先落凭据与 Cookie，再写会话**。
+  // 否则 saveCredentials 若抛错，界面已进入登录态但凭据未落盘 → 下次冷启动会被当成未登录。
+  // 手机验证码登录不擦掉此前留存的密码：只有真的没存过才写空串
+  let storedPassword = "";
+  if (!savePassword) {
+    const existing = await loadCredentials();
+    storedPassword = existing && existing.studentId === profile.studentId ? existing.password : "";
+  }
+  await saveCredentials(profile.studentId, savePassword ? trimmedPwd : storedPassword);
+  bridgeSetLoginData(profile.studentId, savePassword ? trimmedPwd : storedPassword);
+  persistCurrentAspCookie();
+
+  saveSessionSnapshot(JSON.stringify(profile), token, role);
   useSessionStore.getState().setSession({ profile, token, role });
 
   if (queryClient) {
@@ -170,6 +234,7 @@ export async function performJiaowuLogout(queryClient?: QueryClient): Promise<vo
   await clearAgentConfig();
   invalidateNongyuAgent();
   clearJiaowuToolSession();
+  clearJiaowuSessionExpired();
   clearSecondToolSession();
   refreshSecondAuthFlag();
   clearSessionSnapshot();
@@ -181,4 +246,111 @@ export async function performJiaowuLogout(queryClient?: QueryClient): Promise<vo
     queryClient.removeQueries({ queryKey: ["second"] });
     queryClient.removeQueries({ queryKey: ["course-ext"] });
   }
+}
+
+export type PerformPhoneLoginInput = {
+  phone: string;
+  smsCode: string;
+  queryClient?: QueryClient;
+};
+
+/**
+ * 手机号 + 短信验证码登录教务。
+ *
+ * 与账密路径的差异：
+ * - 平台只认手机号，登录后从档案里取学号（拿不到就提示改用手输学号）；
+ * - 拿不到密码，因此**不写 SecureStore 的密码**（只存学号），冷启动不预填密码。
+ *
+ * 注意：发送短信验证码之前仍需要一次图形验证码（平台要求，见 handleSendSmsCode）。
+ */
+export async function performPhoneJiaowuLogin(
+  input: PerformPhoneLoginInput,
+): Promise<PerformJiaowuLoginResult> {
+  const { phone, smsCode, queryClient } = input;
+  const trimmedPhone = phone.trim();
+  const trimmedCode = smsCode.trim();
+
+  if (!trimmedPhone || !trimmedCode) {
+    return { ok: false, message: "请输入手机号和短信验证码", nodeOk: false };
+  }
+
+  const loginResult = await bridgeJiaowuLoginByPhone({
+    phone: trimmedPhone,
+    smsCode: trimmedCode,
+  });
+  if (!loginResult.success) {
+    return {
+      ok: false,
+      message: loginResult.message || "短信登录失败",
+      nodeOk: false,
+      needRefreshCaptcha: loginResult.needRefreshCaptcha,
+    };
+  }
+
+  // 手机路径没有密码：学号由档案提供，且不落密码
+  return finalizeJiaowuLogin({ studentId: "", password: "", savePassword: false, queryClient });
+}
+
+export type PerformWebVpnPortalInput = {
+  studentId: string;
+  password: string;
+  captchaCode: string;
+  captchaUuid: string;
+  queryClient?: QueryClient;
+};
+
+/**
+ * 校外：先登录 WebVPN 门户，再尝试直接进入教务。
+ *
+ * 学校侧是两套 CAS 应用（门户 appid 与教务 appid 不同），因此：
+ * - 门户登录成功且教务会话已建立 → 直接收尾（一次验证码搞定）；
+ * - 门户成功但教务仍要认证 → 返回 `needJiaowuCaptcha`，界面再要一张教务验证码，
+ *   第二次调用 {@link performJiaowuLogin}（此时传输已是 webvpn 模式）。
+ *
+ * 仅在「校外访问」全局开关开启时才会被调用。
+ */
+export async function performWebVpnPortalLogin(
+  input: PerformWebVpnPortalInput,
+): Promise<PerformJiaowuLoginResult> {
+  const { studentId, password, captchaCode, captchaUuid, queryClient } = input;
+  const trimmedId = studentId.trim();
+  const trimmedPwd = password.trim();
+
+  if (!trimmedId || !trimmedPwd) {
+    return { ok: false, message: "请输入学号和密码", nodeOk: false };
+  }
+  if (!captchaCode.trim()) {
+    return { ok: false, message: "请输入图形验证码", nodeOk: false };
+  }
+
+  const portal = await bridgeLoginWebVpnPortal({
+    studentId: trimmedId,
+    password: trimmedPwd,
+    captchaCode: captchaCode.trim(),
+    captchaUuid,
+  });
+  if (!portal.success) {
+    return {
+      ok: false,
+      message: portal.message,
+      nodeOk: false,
+      needRefreshCaptcha: portal.needRefreshCaptcha,
+    };
+  }
+
+  if (portal.needJiaowuCaptcha) {
+    return {
+      ok: false,
+      message: "WebVPN 已登录，请再输入一次教务验证码",
+      nodeOk: false,
+      needJiaowuCaptcha: true,
+    };
+  }
+
+  return finalizeJiaowuLogin({
+    studentId: trimmedId,
+    password: trimmedPwd,
+    savePassword: true,
+    queryClient,
+  });
 }

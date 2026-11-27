@@ -32,7 +32,6 @@ function profileToLoginPayload(): JiaowuProfilePayload | null {
     className: profile.className,
     grade: profile.grade,
     gender: profile.gender,
-    hometown: profile.hometown,
     campus: profile.campus,
   };
 }

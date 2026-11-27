@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as Application from "expo-application";
 import * as Device from "expo-device";
 import { API_BASE_URL } from "@/config/env";
-import { parseApiResponse } from "@/api/appClient";
+import { appFetch, parseApiResponse } from "@/api/appClient";
 import { reportAppRequestError } from "@/modules/telemetry/reportRequest";
 import { appStorage } from "@/storage/mmkv";
 
@@ -15,7 +15,6 @@ export type JiaowuProfilePayload = {
   className?: string;
   grade?: string;
   gender?: string;
-  hometown?: string;
   campus?: string;
 };
 
@@ -34,7 +33,6 @@ const FIELD_MAX = {
   college: 128,
   className: 128,
   grade: 32,
-  hometown: 64,
   campus: 64,
   deviceBrand: 64,
   deviceModel: 128,
@@ -98,7 +96,7 @@ export async function appAuthLogin(profile: JiaowuProfilePayload): Promise<AppAu
     className: clipOptional(profile.className, FIELD_MAX.className),
     grade: clipOptional(profile.grade, FIELD_MAX.grade),
     gender: sanitizeGender(profile.gender),
-    hometown: clipOptional(profile.hometown, FIELD_MAX.hometown),
+    // 隐私：家庭通讯地址（教务 homeAddress）只留在本机展示，不再上报给 Node
     campus: clipOptional(profile.campus, FIELD_MAX.campus),
     deviceId,
     deviceBrand: clipOptional(Device.brand, FIELD_MAX.deviceBrand),

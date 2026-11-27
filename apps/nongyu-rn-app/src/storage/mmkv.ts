@@ -48,6 +48,14 @@ export const appStorage = storage;
 
 /** 教务 ASP Cookie 持久化 key（非密码级，可 MMKV） */
 export const JIAOWU_ASP_COOKIE_KEY = "jiaowu:asp_cookie";
+/**
+ * 教务会话是否已建立过（"1"）。
+ *
+ * RN 的 XHR 读不到 `Set-Cookie`，真实会话只在原生 Cookie 罐里，
+ * 本地因此常常没有 cookie 字符串可用。这个标记用于区分
+ * 「登录过但拿不到 cookie 字符串」与「从没登录过」。
+ */
+export const JIAOWU_SESSION_READY_KEY = "jiaowu:session_ready";
 /** 本地会话档案摘要（非密码） */
 export const SESSION_PROFILE_KEY = "session:profile";
 /** 农屿 App Token（冷启动恢复用） */
@@ -66,6 +74,13 @@ export const COURSE_CARD_SIZE_KEY = "course:card_size";
 export const COURSE_FONT_SIZE_KEY = "course:font_size";
 /** 网页是否在应用内打开（"1" / "0"；缺省视为应用内） */
 export const OPEN_WEB_IN_APP_KEY = "app:open_web_in_app";
+/**
+ * 校外访问是否走 WebVPN（"1" / "0"；**缺省为不走**）
+ *
+ * 设备级偏好：全局开关，控制教务请求是否在直连不可达时改经
+ * `https://webvpn.sicau.edu.cn` 反向代理。见 tech/WebVPN探索.md
+ */
+export const WEBVPN_ENABLED_KEY = "app:webvpn_enabled";
 /** AI 入口气泡「不再提醒」（"1"；登出清除） */
 export const AI_TIP_MUTED_KEY = "app:ai_tip_muted";
 /** 主题品牌 green|sakura */
@@ -80,6 +95,8 @@ export const AGENT_CONTEXT_MODE_KEY = "app:agent_context_mode";
 export const AGENT_PROVIDER_SOURCE_KEY = "app:agent_provider_source";
 /** 全局下雨特效开关（"1" / "0"；缺省预览期视为开启） */
 export const RAIN_EFFECT_ENABLED_KEY = "app:rain_effect_enabled";
+/** 壳子更新「忽略此版本」的 versionCode（缺省 0 = 未忽略；仅对非强更生效） */
+export const APP_UPDATE_IGNORED_VERSION_CODE_KEY = "app:update_ignored_version_code";
 
 /**
  * 读取缓存的教务 ASP Cookie
@@ -96,10 +113,28 @@ export function setJiaowuAspCookie(cookie: string): void {
 }
 
 /**
- * 清除教务 ASP Cookie
+ * 清除教务 ASP Cookie（会话已失效 / 登出）
+ *
+ * 同时清掉「会话已建立」标记：两者是同一条会话的两半，必须一起消失。
  */
 export function clearJiaowuAspCookie(): void {
   appStorage.delete(JIAOWU_ASP_COOKIE_KEY);
+  appStorage.delete(JIAOWU_SESSION_READY_KEY);
+}
+
+/**
+ * 读取「教务会话已建立」标记
+ */
+export function isJiaowuSessionReady(): boolean {
+  return appStorage.getString(JIAOWU_SESSION_READY_KEY) === "1";
+}
+
+/**
+ * 写入 / 清除「教务会话已建立」标记（cookie 字符串可能为空）
+ */
+export function setJiaowuSessionReady(ready: boolean): void {
+  if (ready) appStorage.set(JIAOWU_SESSION_READY_KEY, "1");
+  else appStorage.delete(JIAOWU_SESSION_READY_KEY);
 }
 
 /** 二课 x-access-token（非密码级，可 MMKV） */

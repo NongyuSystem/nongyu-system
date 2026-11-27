@@ -50,6 +50,16 @@ export function SettingsHomeScreen() {
       },
     },
     {
+      key: "webvpn",
+      title: "校外访问",
+      description: "校园网外连不上教务时，可选经 WebVPN（默认关闭）",
+      available: true,
+      onPress: () => {
+        trackClick("settings_webvpn");
+        router.push("/mine/settings/webvpn" as Href);
+      },
+    },
+    {
       key: "theme",
       title: "主题与外观",
       description: "川农新绿、樱花、暗黑、跟随系统",
