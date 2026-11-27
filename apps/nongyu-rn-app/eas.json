@@ -18,7 +18,9 @@
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://8.137.82.17",
-        "EXPO_PUBLIC_TRACK_BASE_URL": "https://47.108.74.61"
+        "EXPO_PUBLIC_TRACK_BASE_URL": "https://47.108.74.61",
+        "EXPO_PUBLIC_OTA_BASE_URL": "https://8.137.82.17/api/app/ota",
+        "EXPO_PUBLIC_OTA_CHANNEL": "production"
       }
     },
     "production": {
@@ -27,7 +29,9 @@
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://8.137.82.17",
-        "EXPO_PUBLIC_TRACK_BASE_URL": "https://47.108.74.61"
+        "EXPO_PUBLIC_TRACK_BASE_URL": "https://47.108.74.61",
+        "EXPO_PUBLIC_OTA_BASE_URL": "https://8.137.82.17/api/app/ota",
+        "EXPO_PUBLIC_OTA_CHANNEL": "production"
       }
     }
   },

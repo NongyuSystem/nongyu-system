@@ -18,6 +18,7 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "@gorhom/bottom-sheet": "^5.1.2",
+    "@hot-updater/react-native": "catalog:",
     "@react-native-community/datetimepicker": "9.1.0",
     "@react-native-community/netinfo": "12.0.1",
     "@shopify/flash-list": "2.0.2",
@@ -39,6 +40,7 @@
     "expo-haptics": "~57.0.1",
     "expo-image": "~57.0.2",
     "expo-image-picker": "~57.0.8",
+    "expo-intent-launcher": "~57.0.0",
     "expo-linear-gradient": "~57.0.1",
     "expo-linking": "~57.0.5",
     "expo-native-wechat": "^0.3.1",
@@ -49,6 +51,7 @@
     "expo-system-ui": "~57.0.2",
     "expo-web-browser": "~57.0.2",
     "nongyu-agent-sdk": "workspace:*",
+    "nongyu-ota": "workspace:*",
     "nongyu-tool-jiaowu": "workspace:*",
     "nongyu-tool-second": "workspace:*",
     "nongyu-track-contract": "workspace:*",
@@ -62,7 +65,6 @@
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
     "react-native-toast-message": "^2.2.1",
-    "react-native-update": "^10.50.0",
     "react-native-webview": "13.16.1",
     "react-native-worklets": "0.10.1",
     "remend": "catalog:",
@@ -72,8 +74,11 @@
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
+    "@hot-updater/expo": "catalog:",
+    "@hot-updater/standalone": "catalog:",
     "@types/react": "~19.2.4",
     "eas-cli": "^21.7.0",
+    "hot-updater": "catalog:",
     "typescript": "~5.9.2"
   },
   "expo": {

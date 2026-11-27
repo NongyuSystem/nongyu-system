@@ -7,7 +7,6 @@ import { type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { AppToastHost } from "@/components/ui/toast";
 import { AppConfirmHost } from "@/components/ui/confirm";
 import { RainOverlayHost } from "@/components/effects/RainOverlayHost";
-import { PushyUpdateProvider } from "@/modules/update";
 import { ThemeProvider } from "@/theme/ThemeProvider";
 
 type AppProvidersProps = {
@@ -25,7 +24,9 @@ const SheetProvider = BottomSheetModalProvider as ComponentType<{
 }>;
 
 /**
- * 全局 Provider 栈：Pushy 热更、手势、安全区、主题、React Query、BottomSheet、雨效、Toast、确认框
+ * 全局 Provider 栈：手势、安全区、主题、React Query、BottomSheet、雨效、Toast、确认框
+ *
+ * 热更（hot-updater）不走 Provider：由 app/_layout.tsx 的根组件 wrap 接管。
  */
 export function AppProviders({ children }: AppProvidersProps) {
   const [queryClient] = useState(
@@ -41,22 +42,20 @@ export function AppProviders({ children }: AppProvidersProps) {
   );
 
   return (
-    <PushyUpdateProvider>
-      <GestureRoot style={styles.root}>
-        <SafeAreaProvider>
-          <ThemeProvider>
-            <QueryClientProvider client={queryClient}>
-              <SheetProvider>
-                {children}
-                <RainOverlayHost />
-                <AppToastHost />
-                <AppConfirmHost />
-              </SheetProvider>
-            </QueryClientProvider>
-          </ThemeProvider>
-        </SafeAreaProvider>
-      </GestureRoot>
-    </PushyUpdateProvider>
+    <GestureRoot style={styles.root}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <SheetProvider>
+              {children}
+              <RainOverlayHost />
+              <AppToastHost />
+              <AppConfirmHost />
+            </SheetProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureRoot>
   );
 }
 

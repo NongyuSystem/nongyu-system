@@ -2,7 +2,7 @@
   "expo": {
     "name": "农屿",
     "slug": "nongyu",
-    "version": "4.0.4",
+    "version": "5.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": ["nongyu", "wx174b5a4d92447b73"],
@@ -29,8 +29,9 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.nongyu.app",
-      "versionCode": 8,
+      "versionCode": 10,
       "softwareKeyboardLayoutMode": "resize",
+      "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "intentFilters": [
         {
           "action": "VIEW",
@@ -95,7 +96,14 @@
         }
       ],
       "./plugins/withApkSizeProperties.js",
-      "expo-font"
+      "expo-font",
+      [
+        "@hot-updater/expo",
+        {
+          "channel": "production",
+          "publicKeyPath": "./keys/public-key.pem"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

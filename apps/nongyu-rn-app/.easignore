@@ -1,0 +1,35 @@
+# EAS 上传排除清单：目标把 127MB 压到 20MB 以内，避免上传卡死
+# 说明：排除 android/ 后 EAS 会在云端执行 expo prebuild，
+# 原生工程由 app.json 生成（权限、versionName/versionCode 都以 app.json 为准）。
+
+# 原生构建产物与本地缓存
+android/
+ios/
+apps/*/android/
+apps/*/ios/
+.expo/
+apps/*/.expo/
+.expo-shared/
+
+# 依赖与缓存
+node_modules/
+**/node_modules/
+.pnpm-store/
+**/.turbo/
+**/.cache/
+**/dist/
+**/build/
+
+# 仓库内与构建无关的部分
+docs/
+design-system/
+.agents/
+scripts/
+.git/
+.github/
+**/*.log
+.tmp-*
+
+# 测试与覆盖
+**/coverage/
+**/__snapshots__/
