@@ -231,20 +231,51 @@ export async function clearStaleOnlineUsers(
   return Number(result.affectedRows ?? 0);
 }
 
+function buildListOrderSql(
+  sortBy?: "activeDays" | "createdAt",
+  sortOrder?: "asc" | "desc",
+): string {
+  if (!sortBy) return "id DESC";
+  const dir = sortOrder === "asc" ? "ASC" : "DESC";
+  if (sortBy === "activeDays") return `active_days ${dir}, id ASC`;
+  // createdAt
+  return `created_at ${dir}, id ASC`;
+}
+
+/** 返回当前用户表中出现的去重学院和年级列表（排除 NULL 与空字符串） */
+export async function listUserFilterOptions(): Promise<{
+  colleges: string[];
+  grades: string[];
+}> {
+  const pool = getPool();
+  const [collegeRows] = await pool.query<RowDataPacket[]>(
+    `SELECT DISTINCT college FROM users WHERE college IS NOT NULL AND college <> '' ORDER BY college`,
+  );
+  const [gradeRows] = await pool.query<RowDataPacket[]>(
+    `SELECT DISTINCT grade FROM users WHERE grade IS NOT NULL AND grade <> '' ORDER BY grade`,
+  );
+  return {
+    colleges: collegeRows.map((r) => r.college as string),
+    grades: gradeRows.map((r) => r.grade as string),
+  };
+}
+
 export async function listUsersAdmin(params: {
   offset: number;
   pageSize: number;
   keyword?: string;
   role?: number;
   status?: number;
+  college?: string;
+  grade?: string;
   /** 仅 `1`：当前在线（须与大屏口径一致，调用方先 clearStale） */
   isOnline?: 1;
   /** 仅 `1`：今日活跃（last_active_at 落在 BUSINESS_TZ 业务日） */
   activeToday?: 1;
   activeDayStart?: Date;
   activeDayEnd?: Date;
-  /** 省略则 id DESC；仅支持 activeDays */
-  sortBy?: "activeDays";
+  /** 省略则 id DESC；支持 activeDays / createdAt */
+  sortBy?: "activeDays" | "createdAt";
   sortOrder?: "asc" | "desc";
 }): Promise<{ rows: UserRow[]; total: number }> {
   const where: string[] = ["1=1"];
@@ -261,6 +292,14 @@ export async function listUsersAdmin(params: {
     where.push("status = ?");
     args.push(params.status);
   }
+  if (params.college !== undefined) {
+    where.push("college = ?");
+    args.push(params.college);
+  }
+  if (params.grade !== undefined) {
+    where.push("grade = ?");
+    args.push(params.grade);
+  }
   if (params.isOnline === 1) {
     where.push(
       "is_online = 1 AND last_active_at IS NOT NULL AND last_active_at >= (UTC_TIMESTAMP(3) - INTERVAL ? SECOND)",
@@ -275,10 +314,7 @@ export async function listUsersAdmin(params: {
     args.push(params.activeDayStart, params.activeDayEnd);
   }
   const whereSql = where.join(" AND ");
-  const orderSql =
-    params.sortBy === "activeDays"
-      ? `active_days ${params.sortOrder === "asc" ? "ASC" : "DESC"}, id ASC`
-      : "id DESC";
+  const orderSql = buildListOrderSql(params.sortBy, params.sortOrder);
   const pool = getPool();
   const [countRows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS c FROM users WHERE ${whereSql}`,

@@ -5,18 +5,21 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { PageFrame } from "../components/layout/PageFrame";
 import { UserDetailDrawer } from "../components/users/UserDetailDrawer";
 import { useForegroundRefresh } from "../hooks/useForegroundRefresh";
-import { AdminApiError, listAdminUsers } from "../lib/adminApi";
+import { AdminApiError, fetchUserFilterOptions, listAdminUsers } from "../lib/adminApi";
 import { DEFAULT_USER_PAGE_SIZE, FOREGROUND_REFRESH_INTERVAL_MS } from "../lib/constants";
 import { displayText, formatAdminDateTime } from "../lib/format";
 import { useIsLg } from "../lib/responsive";
 import { useAuthStore } from "../stores/authStore";
-import type { AdminUserListItem, UserRole, UserStatus } from "../types/users";
+import type { AdminUserListItem, UserFilterOptions, UserRole, UserStatus } from "../types/users";
 
 type RoleFilter = "all" | UserRole;
 type StatusFilter = "all" | UserStatus;
 type OnlineFilter = "all" | 1;
 type ActiveTodayFilter = "all" | 1;
-type ActiveDaysSortOrder = "asc" | "desc" | null;
+type CollegeFilter = "all" | string;
+type GradeFilter = "all" | string;
+type SortField = "activeDays" | "createdAt";
+type SortOrder = "asc" | "desc";
 
 function RoleTag({ role }: { role: UserRole }) {
   if (role === 2) return <Tag color="purple">超级管理员</Tag>;
@@ -39,7 +42,10 @@ export function UsersPage() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [online, setOnline] = useState<OnlineFilter>("all");
   const [activeToday, setActiveToday] = useState<ActiveTodayFilter>("all");
-  const [activeDaysSort, setActiveDaysSort] = useState<ActiveDaysSortOrder>(null);
+  const [college, setCollege] = useState<CollegeFilter>("all");
+  const [grade, setGrade] = useState<GradeFilter>("all");
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortOrder, setSortOrder] = useState<SortOrder | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_USER_PAGE_SIZE);
 
@@ -47,9 +53,19 @@ export function UsersPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filterOptions, setFilterOptions] = useState<UserFilterOptions>({
+    colleges: [],
+    grades: [],
+  });
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetchUserFilterOptions()
+      .then(setFilterOptions)
+      .catch(() => setFilterOptions({ colleges: [], grades: [] }));
+  }, []);
 
   const loadList = useEffectEvent(async (silent = false) => {
     if (!silent) {
@@ -63,10 +79,12 @@ export function UsersPage() {
         keyword: keyword.trim() || undefined,
         role: role === "all" ? undefined : role,
         status: status === "all" ? undefined : status,
+        college: college === "all" ? undefined : college,
+        grade: grade === "all" ? undefined : grade,
         isOnline: online === 1 ? 1 : undefined,
         activeToday: activeToday === 1 ? 1 : undefined,
-        sortBy: activeDaysSort ? "activeDays" : undefined,
-        sortOrder: activeDaysSort ?? undefined,
+        sortBy: sortField ?? undefined,
+        sortOrder: sortField ? (sortOrder ?? undefined) : undefined,
       });
       setList(data.list);
       setTotal(data.total);
@@ -91,7 +109,19 @@ export function UsersPage() {
 
   useEffect(() => {
     void loadList();
-  }, [page, pageSize, keyword, role, status, online, activeToday, activeDaysSort]);
+  }, [
+    page,
+    pageSize,
+    keyword,
+    role,
+    status,
+    college,
+    grade,
+    online,
+    activeToday,
+    sortField,
+    sortOrder,
+  ]);
 
   useForegroundRefresh(() => void loadList(true), {
     intervalMs: FOREGROUND_REFRESH_INTERVAL_MS,
@@ -151,7 +181,14 @@ export function UsersPage() {
       key: "activeDays",
       width: 130,
       sorter: true,
-      sortOrder: activeDaysSort === "asc" ? "ascend" : activeDaysSort === "desc" ? "descend" : null,
+      sortOrder:
+        sortField === "activeDays"
+          ? sortOrder === "asc"
+            ? "ascend"
+            : sortOrder === "desc"
+              ? "descend"
+              : null
+          : null,
       render: (value: number) => value,
     },
     {
@@ -164,8 +201,18 @@ export function UsersPage() {
     {
       title: "注册时间",
       dataIndex: "createdAt",
+      key: "createdAt",
       width: 160,
       responsive: ["xl"],
+      sorter: true,
+      sortOrder:
+        sortField === "createdAt"
+          ? sortOrder === "asc"
+            ? "ascend"
+            : sortOrder === "desc"
+              ? "descend"
+              : null
+          : null,
       render: (value: string) => formatAdminDateTime(value),
     },
   ];
@@ -183,13 +230,28 @@ export function UsersPage() {
     const nextPage = pagination.current ?? 1;
     const nextSize = pagination.pageSize ?? DEFAULT_USER_PAGE_SIZE;
     const single = Array.isArray(sorter) ? sorter[0] : sorter;
-    let nextSort: ActiveDaysSortOrder = null;
-    if (single?.field === "activeDays" || single?.columnKey === "activeDays") {
-      if (single.order === "ascend") nextSort = "asc";
-      else if (single.order === "descend") nextSort = "desc";
+    let nextField: SortField | null = null;
+    let nextOrder: SortOrder | null = null;
+    if (single?.columnKey === "activeDays" || single?.field === "activeDays") {
+      if (single.order === "ascend") {
+        nextField = "activeDays";
+        nextOrder = "asc";
+      } else if (single.order === "descend") {
+        nextField = "activeDays";
+        nextOrder = "desc";
+      }
+    } else if (single?.columnKey === "createdAt" || single?.field === "createdAt") {
+      if (single.order === "ascend") {
+        nextField = "createdAt";
+        nextOrder = "asc";
+      } else if (single.order === "descend") {
+        nextField = "createdAt";
+        nextOrder = "desc";
+      }
     }
-    const sortChanged = nextSort !== activeDaysSort;
-    setActiveDaysSort(nextSort);
+    const sortChanged = nextField !== sortField || nextOrder !== sortOrder;
+    setSortField(nextField);
+    setSortOrder(nextOrder);
     setPage(sortChanged ? 1 : nextPage);
     setPageSize(nextSize);
   }
@@ -254,6 +316,42 @@ export function UsersPage() {
           { value: 1, label: "仅今日活跃" },
         ]}
       />
+      <Select<CollegeFilter>
+        className="w-full sm:w-36"
+        value={college}
+        onChange={(value) => {
+          setCollege(value);
+          setPage(1);
+        }}
+        allowClear
+        placeholder="全部学院"
+        showSearch
+        filterOption={(input, option) =>
+          (option?.label as string)?.toLowerCase().includes(input.toLowerCase())
+        }
+        options={[
+          { value: "all", label: "全部学院" },
+          ...filterOptions.colleges.map((c) => ({ value: c, label: c })),
+        ]}
+      />
+      <Select<GradeFilter>
+        className="w-full sm:w-32"
+        value={grade}
+        onChange={(value) => {
+          setGrade(value);
+          setPage(1);
+        }}
+        allowClear
+        placeholder="全部年级"
+        showSearch
+        filterOption={(input, option) =>
+          (option?.label as string)?.toLowerCase().includes(input.toLowerCase())
+        }
+        options={[
+          { value: "all", label: "全部年级" },
+          ...filterOptions.grades.map((g) => ({ value: g, label: g })),
+        ]}
+      />
     </div>
   );
 
@@ -289,7 +387,7 @@ export function UsersPage() {
           columns={columns}
           dataSource={list}
           size="middle"
-          scroll={{ x: 1040 }}
+          scroll={{ x: 1100 }}
           locale={{ emptyText: "暂无用户" }}
           pagination={{
             current: page,

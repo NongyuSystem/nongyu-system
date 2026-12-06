@@ -28,6 +28,7 @@ import type {
   AdminUserListQuery,
   PageResult,
   PatchAdminUserBody,
+  UserFilterOptions,
 } from "../types/users";
 import type {
   AdminLlmKeyItem,
@@ -212,6 +213,13 @@ export async function listAdminUsers(
     {
       params: query,
     },
+  );
+  return unwrapData(response.data);
+}
+
+export async function fetchUserFilterOptions(): Promise<UserFilterOptions> {
+  const response = await adminApi.get<ApiEnvelope<UserFilterOptions>>(
+    `${ADMIN_USERS_PATH}/filter-options`,
   );
   return unwrapData(response.data);
 }

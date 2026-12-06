@@ -11,6 +11,7 @@ import { boolFromDb, pageParams } from "../../lib/util.js";
 import {
   clearStaleOnlineUsers,
   findUserById,
+  listUserFilterOptions,
   listUsersAdmin,
   patchUserAdmin,
   setAdminPasswordHash,
@@ -48,6 +49,15 @@ appUsersRouter.patch(
 );
 
 adminUsersRouter.get(
+  "/filter-options",
+  requireProvisionedAdminAuth,
+  asyncHandler(async (_req, res) => {
+    const opts = await listUserFilterOptions();
+    ok(res, opts);
+  }),
+);
+
+adminUsersRouter.get(
   "/",
   requireProvisionedAdminAuth,
   asyncHandler(async (req, res) => {
@@ -58,6 +68,8 @@ adminUsersRouter.get(
         keyword: z.string().optional(),
         role: z.coerce.number().optional(),
         status: z.coerce.number().optional(),
+        college: z.string().optional(),
+        grade: z.string().optional(),
         // 仅允许省略或 "1"；其它值校验失败 → 400
         isOnline: z
           .enum(["1"])
@@ -67,7 +79,7 @@ adminUsersRouter.get(
           .enum(["1"])
           .optional()
           .transform((v) => (v === undefined ? undefined : (1 as const))),
-        sortBy: z.enum(["activeDays"]).optional(),
+        sortBy: z.enum(["activeDays", "createdAt"]).optional(),
         sortOrder: z.enum(["asc", "desc"]).optional(),
       })
       .superRefine((val, ctx) => {
@@ -90,6 +102,8 @@ adminUsersRouter.get(
       keyword: query.keyword,
       role: query.role,
       status: query.status,
+      college: query.college,
+      grade: query.grade,
       isOnline: query.isOnline,
       activeToday: query.activeToday,
       activeDayStart: query.activeToday === 1 ? activeDayStart : undefined,

@@ -70,15 +70,22 @@ export type AdminUserListQuery = {
   keyword?: string;
   role?: UserRole;
   status?: UserStatus;
+  college?: string;
+  grade?: string;
   /** 仅传 1：当前在线 */
   isOnline?: 1;
   /** 仅传 1：今日活跃（last_active_at 落在业务日） */
   activeToday?: 1;
-  sortBy?: "activeDays";
+  sortBy?: "activeDays" | "createdAt";
   sortOrder?: "asc" | "desc";
 };
 
 export type PatchAdminUserBody = {
   role?: 0 | 1;
   status?: UserStatus;
+};
+
+export type UserFilterOptions = {
+  colleges: string[];
+  grades: string[];
 };
