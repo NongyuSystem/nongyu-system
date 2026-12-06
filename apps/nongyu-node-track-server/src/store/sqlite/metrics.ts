@@ -90,6 +90,22 @@ export function getMetricMap(store: Store, date: string): Record<string, number>
   return out;
 }
 
+/** 已有某指标聚合行的业务日集合（启动回填用于跳过已聚合日，避免用残缺事件覆盖历史真值）。 */
+export function datesWithMetric(store: Store, key: string): Set<string> {
+  const rows = store.db
+    .prepare(`SELECT DISTINCT stat_date FROM daily_metrics WHERE metric_key=?`)
+    .all(key) as Array<{ stat_date: string }>;
+  return new Set(rows.map((r) => r.stat_date));
+}
+
+/** 原始 events 中最早的业务日（purge 保留期下界）；无事件返回 null。 */
+export function minEventStatDate(store: Store): string | null {
+  const row = store.db.prepare(`SELECT MIN(stat_date) AS d FROM events`).get() as {
+    d: string | null;
+  };
+  return row.d ?? null;
+}
+
 export function trend(store: Store, metric: string, from: string, to: string): Metric[] {
   const rows = store.db
     .prepare(

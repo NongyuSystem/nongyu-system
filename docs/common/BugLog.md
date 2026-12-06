@@ -1133,3 +1133,11 @@
 - 根因：2026-11-01 排障第 5 条为修 busboy `Unexpected end of form`，删掉了 `app.use("/api/admin/ota/raw/upload", express.raw(...))`，`app.ts` 里预留的挂载点被留成空块、注释未同步；实际上传由 `storageRoutes.ts` 内的 `multer.memoryStorage()`（`limits.fileSize = 200MB`）接收 multipart，文件内容再兼容「JSON `{key,body:base64}`」与「裸二进制」两种载荷
 - 修复：删除 `app.ts` 的空 `if` 块，把注释改为「全局 JSON 限额 2mb，OTA 上传在 `modules/ota/storageRoutes.ts` 内用 multer 单独接管」；`storageRoutes.ts` 注释改为「由 multer 接收 multipart，文件内容兼容两种载荷」。纯死代码 + 注释清理，无行为变更；`pnpm exec oxlint .` 0 error
 - 教训：删掉一个中间件时，要连带清掉引用它的空挂载点与注释，否则后人会以为「这里本来就该有东西」
+
+## 2026-12-06 · nongyu-node-track-server · 日活趋势图只显示当天一个点
+
+- 现象：管理端数据大屏「日活趋势」（近 7 天）只渲染当天（12-06）一个数据点；查 Track 库 `daily_metrics` 发现 `dau` 聚合行停在 2026-11-05，之后整月缺口，而服务自 11-05 22:16 起持续在线未重启。
+- 根因：`Jobs.tick()` 的每日任务去重守卫用「一天中的分钟数」`lastAggMin` / `lastPurgeMin`（00:10 恒为 10、03:00 恒为 180）。首次触发后守卫值永等于当天的 minuteOfDay，条件 `lastAggMin !== minuteOfDay` 之后每天恒假 → **每日 00:10 聚合与 03:00 事件清理在每个进程生命周期内只执行一次**（本次生命周期内仅 11-06 00:10 跑过一次，聚合了 11-05）。趋势接口对历史日只读 `daily_metrics`，缺口日无行；当天点由 `liveTrendValue` 实时补，故图上只剩当天一个点。
+- 修复：① 守卫改为按业务日去重（`lastAggDate` / `lastPurgeDate` 存 `YYYY-MM-DD`）；② 新增启动回填 `startupBackfill`：在事件保留期内（`MIN(events.stat_date)` 起、最多回溯 90 天）对缺 `dau` 聚合行的日期逐日补跑 `runAggregate`，跳过已有行避免用 purge 后残缺事件覆盖历史真值；回填延迟 5s 启动、逐日 `await sleep(0)` 让出事件循环，不阻塞 HTTP listen（发布健康检查窗口 30s）；③ `bizday.ts` 增 `addDays`，`metrics.ts` 增 `datesWithMetric` / `minEventStatDate`。
+- 验证：track 包 `tsc --noEmit` 通过；部署后启动回填补齐 10-07~12-05 缺口，趋势接口返回完整多日序列。
+- 教训：定时任务「防重跑」守卫的粒度必须与调度周期匹配（按天调度就按天去重）；用分钟/秒级值做日级去重等于一次性开关。

@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { shanghaiHourMinute, statDate, yesterday } from "../bizday.js";
+import { addDays, shanghaiHourMinute, statDate, yesterday } from "../bizday.js";
 import type { Store } from "../store/sqlite/db.js";
 import {
   avgScreenDwell,
@@ -8,7 +8,8 @@ import {
   countByType,
   countDistinctDAU,
   countScreenEnters,
-  jobStatus,
+  datesWithMetric,
+  minEventStatDate,
   percentile,
   perfDurations,
   purgeEvents,
@@ -18,11 +19,16 @@ import {
 } from "../store/sqlite/metrics.js";
 import { countOnline } from "../store/sqlite/presence.js";
 
+/** 启动回填最多追溯的天数（超出事件 purge 保留期的历史无法恢复）。 */
+const BACKFILL_MAX_DAYS = 90;
+
 export class Jobs {
   private stopped = false;
   private loopPromise: Promise<void> | null = null;
-  private lastAggMin = -1;
-  private lastPurgeMin = -1;
+  /** 最近一次执行每日聚合的业务日（YYYY-MM-DD）；按日去重，避免同一天重复跑。 */
+  private lastAggDate = "";
+  /** 最近一次执行事件清理的业务日（YYYY-MM-DD）。 */
+  private lastPurgeDate = "";
   now: () => Date = () => new Date();
 
   constructor(
@@ -40,7 +46,9 @@ export class Jobs {
   }
 
   private async loop(): Promise<void> {
-    this.startupBackfill();
+    // 先让 HTTP 完成 listen（健康检查窗口有限），回填在后台延迟执行
+    await sleep(5_000);
+    void this.startupBackfill();
     while (!this.stopped) {
       await sleep(30_000);
       if (this.stopped) break;
@@ -48,24 +56,44 @@ export class Jobs {
     }
   }
 
-  private startupBackfill(): void {
-    const date = yesterday(this.now());
+  /**
+   * 启动回填：补齐事件保留期内缺失的日聚合（停机/漏跑导致的缺口）。
+   * 跳过已有 dau 聚合行的日期，避免用 purge 后的残缺事件覆盖历史真值；
+   * 逐日让出事件循环，避免阻塞 HTTP。
+   */
+  private async startupBackfill(): Promise<void> {
+    const today = statDate(this.now());
+    let from = "";
     try {
-      const st = jobStatus(this.store, "aggregate_daily", `stat_date=${date}`);
-      if (st.ok && st.status === "success") return;
-      void this.runAggregate(date);
+      const minEvent = minEventStatDate(this.store);
+      if (!minEvent) return;
+      const floor = addDays(today, -BACKFILL_MAX_DAYS);
+      from = minEvent > floor ? minEvent : floor;
+      const have = datesWithMetric(this.store, "dau");
+      for (let d = from; d < today; d = addDays(d, 1)) {
+        if (this.stopped) return;
+        if (have.has(d)) continue;
+        try {
+          this.runAggregate(d);
+          this.log.info({ date: d }, "startup backfill aggregated");
+        } catch (err) {
+          this.log.error({ err, date: d }, "startup backfill aggregate failed");
+        }
+        await sleep(0);
+      }
     } catch (err) {
-      this.log.error({ err, date }, "startup aggregate failed");
+      this.log.error({ err, from }, "startup backfill failed");
     }
   }
 
   private tick(): void {
     const now = this.now();
     const { hour, minute } = shanghaiHourMinute(now);
-    const minuteOfDay = hour * 60 + minute;
+    const todayKey = statDate(now);
 
-    if (hour === 0 && minute === 10 && this.lastAggMin !== minuteOfDay) {
-      this.lastAggMin = minuteOfDay;
+    // 按业务日去重：minuteOfDay 每天重复，曾导致每日聚合/清理每进程生命周期只跑一次
+    if (hour === 0 && minute === 10 && this.lastAggDate !== todayKey) {
+      this.lastAggDate = todayKey;
       const date = yesterday(now);
       try {
         this.runAggregate(date);
@@ -73,8 +101,8 @@ export class Jobs {
         this.log.error({ err, date }, "scheduled aggregate failed");
       }
     }
-    if (hour === 3 && minute === 0 && this.lastPurgeMin !== minuteOfDay) {
-      this.lastPurgeMin = minuteOfDay;
+    if (hour === 3 && minute === 0 && this.lastPurgeDate !== todayKey) {
+      this.lastPurgeDate = todayKey;
       try {
         this.runPurge();
       } catch (err) {

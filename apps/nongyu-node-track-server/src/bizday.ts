@@ -44,6 +44,14 @@ export function yesterday(t: Date = new Date()): string {
   return `${mid.getUTCFullYear()}-${pad2(mid.getUTCMonth() + 1)}-${pad2(mid.getUTCDate())}`;
 }
 
+/** 日历日加减（基于 YYYY-MM-DD，UTC 正午避免 DST 干扰） */
+export function addDays(dateKey: string, delta: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const mid = new Date(Date.UTC(y!, m! - 1, d!, 12, 0, 0));
+  mid.setUTCDate(mid.getUTCDate() + delta);
+  return `${mid.getUTCFullYear()}-${pad2(mid.getUTCMonth() + 1)}-${pad2(mid.getUTCDate())}`;
+}
+
 export function isToday(date: string, t: Date = new Date()): boolean {
   return date === statDate(t);
 }
