@@ -10,6 +10,7 @@ import { refreshSecondAuthFlag } from "@/modules/second/hooks/useSecondAuth";
 import { APP_AUTH_ERROR_CODES } from "@/api/appApiError";
 import { clearAgentChatSessions } from "@/agent/session";
 import { clearLocalCourses } from "@/modules/course/data/courseLocalStore";
+import { clearAllJiaowuCache } from "@/modules/jiaowu/data/jiaowuCacheStore";
 import { clearLocalCourseExt } from "@/modules/course/data/courseExtRepository";
 import { clearPersistedCourseBackground } from "@/modules/course/data/courseBackground";
 import { useCourseUiStore } from "@/modules/course/store/courseUiStore";
@@ -29,6 +30,8 @@ export async function clearLocalAuthSession(): Promise<void> {
     clearLocalCourseExt(studentId);
     clearAgentChatSessions(studentId);
   }
+  // 教务持久化缓存（通知/成绩/排名/进度/考试/培养方案）随会话一起清掉
+  clearAllJiaowuCache();
   await clearPersistedCourseBackground();
   useCourseUiStore.getState().setBackgroundUri(null);
   await clearCredentials();

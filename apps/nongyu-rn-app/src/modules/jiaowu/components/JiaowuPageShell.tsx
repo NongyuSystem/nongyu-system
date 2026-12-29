@@ -1,5 +1,5 @@
 import { useThemeTokens } from "@/theme/ThemeProvider";
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -45,10 +45,15 @@ type JiaowuPageShellProps = {
   empty?: boolean;
   emptyText?: string;
   onRetry?: () => void;
+  /**
+   * 数据请求是否在飞（页面传 `isFetching`）。
+   *
+   * 顶栏刷新按钮据此转圈并禁用——含「无缓存首次抓取」阶段；
+   * 下拉转圈还要再叠加 `pullRefreshing`，保证两个入口不会同时 loading。
+   */
   refreshing?: boolean;
-  onRefresh?: () => void;
-  /** 后台刷新中的轻量提示 */
-  fetchingHint?: boolean;
+  /** 主动刷新（教务数据不自动刷新，这里是唯一的数据更新入口）；返回 Promise 用于复位下拉转圈 */
+  onRefresh?: () => void | Promise<void>;
   contentStyle?: StyleProp<ViewStyle>;
   /** 自定义顶栏右侧 */
   headerRight?: ReactNode;
@@ -77,7 +82,6 @@ export function JiaowuPageShell({
   onRetry,
   refreshing,
   onRefresh,
-  fetchingHint,
   contentStyle,
   headerRight,
   search,
@@ -92,11 +96,27 @@ export function JiaowuPageShell({
   const { visible: showScrollTop, onScroll: onScrollTopVisibility } = useScrollToTopVisibility();
   /** 教务会话过期：失败态换成「重新登录教务」按钮，由用户主动跳转 */
   const sessionExpired = useJiaowuSessionExpired();
+  /**
+   * 本次刷新是否由「下拉」发起。
+   *
+   * 下拉与顶栏按钮复用同一个刷新请求：只让发起方转圈，避免顶栏与列表顶部
+   * 同时出现两个 loading。转圈跟随本次请求的 Promise 结束而复位——不能用
+   * `refreshing` 的翻转载荷当复位条件：首次抓取期间它可能一直是 false，会卡死。
+   */
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+
+  const onPullRefresh = useCallback(() => {
+    setPullRefreshing(true);
+    void Promise.resolve(onRefresh?.()).finally(() => setPullRefreshing(false));
+  }, [onRefresh]);
 
   const onPressScrollTop = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
-    onRefresh?.();
+    void onRefresh?.();
   }, [onRefresh]);
+
+  /** 顶栏刷新按钮是否转圈：下拉发起时交给列表顶部转圈，避免两处同时 loading */
+  const headerRefreshing = !!refreshing && !pullRefreshing;
 
   let body: ReactNode = children;
   if (isGated) {
@@ -151,15 +171,28 @@ export function JiaowuPageShell({
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
-        <View style={styles.headerRight}>{headerRight}</View>
-      </View>
-
-      {fetchingHint && !isGated ? (
-        <View style={styles.fetchingBar}>
-          <ActivityIndicator size="small" color={t.color.brand} />
-          <Text style={styles.fetchingText}>更新中…</Text>
+        <View style={styles.headerRight}>
+          {headerRight}
+          {/* 主动刷新入口：教务数据不再自动刷新，这里必须常驻（门控态除外） */}
+          {onRefresh && !isGated ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="刷新"
+              accessibilityState={{ disabled: !!refreshing, busy: !!refreshing }}
+              disabled={!!refreshing}
+              hitSlop={8}
+              onPress={onRefresh}
+              style={({ pressed }) => [styles.refreshBtn, pressed && styles.refreshBtnPressed]}
+            >
+              {headerRefreshing ? (
+                <ActivityIndicator size="small" color={t.color.brand} />
+              ) : (
+                <Ionicons name="refresh" size={20} color={t.color.brand} />
+              )}
+            </Pressable>
+          ) : null}
         </View>
-      ) : null}
+      </View>
 
       {showSearch && search ? (
         <View style={styles.searchWrap}>
@@ -202,8 +235,9 @@ export function JiaowuPageShell({
             // 门控态没有可刷新的请求，别给一个空转的转圈
             onRefresh && !isGated ? (
               <RefreshControl
-                refreshing={!!refreshing}
-                onRefresh={onRefresh}
+                // 只有下拉发起的那次刷新才让列表顶部转圈（顶栏按钮另有转圈）
+                refreshing={!!refreshing && pullRefreshing}
+                onRefresh={onPullRefresh}
                 tintColor={t.color.brand}
                 colors={[t.color.brand]}
               />
@@ -244,20 +278,20 @@ const useStyles = createThemedStyles((t) => ({
     textAlign: "center",
   },
   headerRight: {
-    width: 40,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  fetchingBar: {
+    minWidth: 40,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingBottom: 4,
+    justifyContent: "flex-end",
+    gap: 4,
   },
-  fetchingText: {
-    fontSize: t.fontSize.sm,
-    color: t.color.textSecondary,
+  refreshBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  refreshBtnPressed: {
+    opacity: 0.7,
   },
   searchWrap: {
     paddingHorizontal: t.space.md,

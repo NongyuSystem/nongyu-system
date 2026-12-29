@@ -1,4 +1,5 @@
 import { getCourseInfo } from "nongyu-tool-jiaowu";
+import { useSessionStore } from "@/stores/session";
 import { mapJiaowuCourseItems, mergeAdjacentCourseEntries } from "../model/mapJiaowuCourseItems";
 import type { CourseEntry } from "../model/types";
 import { hasLocalCourses, readLocalCourses, writeLocalCourses } from "./courseLocalStore";
@@ -28,7 +29,10 @@ export async function fetchAndPersistCourses(studentId: string): Promise<ListCou
     };
   }
   const courses = mapJiaowuCourseItems(res.result);
-  writeLocalCourses(studentId, courses);
+  // 落盘前校验会话仍是发起时那个学号：登出/失效会清本地课表，抓取途中的结果不允许再写回去
+  if (useSessionStore.getState().profile?.studentId === studentId) {
+    writeLocalCourses(studentId, courses);
+  }
 
   let shareSyncWarning: string | undefined;
   try {

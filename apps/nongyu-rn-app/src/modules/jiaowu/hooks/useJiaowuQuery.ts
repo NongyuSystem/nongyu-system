@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { CancelledError, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { isJiaowuSessionExpiredError } from "nongyu-tool-jiaowu";
 import { toast } from "@/components/ui/toast";
 import { useSessionStore } from "@/stores/session";
@@ -8,31 +8,18 @@ import {
   markJiaowuSessionExpired,
   useJiaowuSessionExpired,
 } from "@/modules/jiaowu/auth/sessionExpiredStore";
+import {
+  PUBLIC_CACHE_SCOPE,
+  readJiaowuCache,
+  writeJiaowuCache,
+} from "@/modules/jiaowu/data/jiaowuCacheStore";
+import type { JiaowuResource } from "@/modules/jiaowu/constants/resources";
 import { clearJiaowuAspCookie } from "@/storage/mmkv";
 
-export type JiaowuResource =
-  | "notice"
-  | "competition"
-  | "progress"
-  | "score"
-  | "rank"
-  | "exam"
-  | "plan"
-  | "course";
+export type { JiaowuResource };
 
 /** 请求被门控（根本没发出）的原因 */
 export type JiaowuGatedReason = "not-logged-in" | "session-expired";
-
-const STALE_MS: Record<JiaowuResource, number> = {
-  notice: 3 * 60 * 1000,
-  competition: 3 * 60 * 1000,
-  exam: 10 * 60 * 1000,
-  progress: 15 * 60 * 1000,
-  score: 15 * 60 * 1000,
-  rank: 15 * 60 * 1000,
-  plan: 15 * 60 * 1000,
-  course: 15 * 60 * 1000,
-};
 
 type ToolResult<T> = {
   success: boolean;
@@ -45,17 +32,33 @@ type UseJiaowuQueryOptions<T> = {
   queryFn: () => Promise<ToolResult<T>>;
   /** 需登录时未登录不发请求 */
   requireAuth?: boolean;
-  staleTime?: number;
 };
 
 /**
- * 教务统一 Query：分资源 staleTime + 失败抛错 + 下拉刷新保留旧数据
+ * 写盘前的会话校验。
+ *
+ * 登出 / 登录态失效会把教务缓存清空，但抓取途中的请求仍会 resolve：
+ * 此时把结果写回 MMKV 等于「清完又复活」。只允许仍是发起时那个账号的请求落盘；
+ * 公开资源（通知 / 竞赛）不分账号，始终可写。
+ */
+function canWriteCache(scope: string): boolean {
+  if (scope === PUBLIC_CACHE_SCOPE) return true;
+  return useSessionStore.getState().profile?.studentId === scope;
+}
+
+/**
+ * 教务统一 Query：**本地持久化缓存 + 仅手动刷新**。
+ *
+ * 口径（tech/教务请求缓存方案.md v3）：
+ * - 有本地缓存 → 首屏直接用 `initialData` 渲染，`staleTime: Infinity` 保证不做任何自动重取；
+ * - 无本地缓存 → 抓取一次，成功即落盘（MMKV），空结果也落盘；
+ * - 只有用户主动刷新（顶栏按钮 / 下拉 / 重试）才会再次打教务网；
+ * - 刷新失败时有旧数据只 Toast，不把整页打回失败态。
  */
 export function useJiaowuQuery<T>({
   resource,
   queryFn,
   requireAuth = false,
-  staleTime,
 }: UseJiaowuQueryOptions<T>) {
   const studentId = useSessionStore((s) => s.profile?.studentId);
   // 订阅 token：重新登录后 token 变化会触发重算，避免"登录了但 query 仍禁用"
@@ -79,18 +82,36 @@ export function useJiaowuQuery<T>({
     : null;
   const enabled = !isGated;
 
+  /** 缓存作用域：公开资源不分账号，其余按学号隔离（换号必然换键，不串数据） */
+  const cacheScope = requireAuth ? (studentId ?? null) : PUBLIC_CACHE_SCOPE;
+
+  /** 冷启动首屏直接吃落盘数据；门控或无缓存时为 null（走首次抓取或空态） */
+  const cached = useMemo(
+    () => (enabled && cacheScope ? readJiaowuCache<T>(resource, cacheScope) : null),
+    [cacheScope, enabled, resource],
+  );
+
   const query = useQuery({
     queryKey: requireAuth
       ? (["jiaowu", resource, studentId] as const)
       : (["jiaowu", resource] as const),
     enabled,
-    staleTime: staleTime ?? STALE_MS[resource],
+    // 永不「过期」：杜绝 SWR 式后台自动刷新，数据只由用户手动刷新
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: 1,
+    initialData: cached?.data,
+    initialDataUpdatedAt: cached?.savedAt,
     queryFn: async () => {
       const res = await queryFn();
       if (!res.success) {
         throw new Error(res.message || "教务数据获取失败");
+      }
+      // 抓取成功即落盘：下一次冷启动不必再打教务网（写前校验会话，避免登出后写回个人数据）
+      if (cacheScope && canWriteCache(cacheScope)) {
+        writeJiaowuCache(resource, cacheScope, res.result);
       }
       return res.result;
     },
@@ -118,20 +139,33 @@ export function useJiaowuQuery<T>({
   void token;
 
   /**
-   * 下拉刷新：有旧数据时失败仅 Toast，不切整页失败态
+   * 主动刷新：有旧数据时失败仅 Toast，不切整页失败态。
+   * 页壳顶栏按钮 / 下拉刷新 / 回到顶部 / 失败页重试都复用它，页面不再各写一套。
+   *
+   * 互斥：三个入口可能在同一帧被触发，用 ref 保证只有一次在飞请求；
+   * 配合 `cancelRefetch: false`，已在进行中的请求会被复用而不是取消
+   * （取消会抛 `CancelledError`，旧实现会据此误报「刷新失败」）。
    */
-  const refresh = async () => {
+  const { refetch, data } = query;
+  const refreshingRef = useRef(false);
+  const refresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     try {
-      await query.refetch({ throwOnError: true });
+      await refetch({ throwOnError: true, cancelRefetch: false });
     } catch (err) {
-      if (query.data !== undefined) {
+      // 卸载 / 主动取消不是失败，不打扰用户
+      if (err instanceof CancelledError) return;
+      if (data !== undefined) {
         const detail = err instanceof Error && err.message ? err.message : "请稍后重试";
         toast.error("刷新失败", {
           description: `已保留上次数据。${detail}`,
         });
       }
+    } finally {
+      refreshingRef.current = false;
     }
-  };
+  }, [data, refetch]);
 
   return {
     ...query,

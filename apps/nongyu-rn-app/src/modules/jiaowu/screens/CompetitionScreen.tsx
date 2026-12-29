@@ -12,7 +12,7 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function CompetitionScreen() {
   const styles = useStyles();
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const { data, isPending, isError, error, isFetching, refresh } = useJiaowuQuery({
     resource: "competition",
     requireAuth: false,
     queryFn: getCompetitionInfo,
@@ -33,9 +33,8 @@ export function CompetitionScreen() {
       empty={(!!data && list.length === 0) || noSearchHit}
       emptyText={noSearchHit ? "未找到相关结果" : "暂无竞赛通知"}
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
       search={
         hasData
           ? {

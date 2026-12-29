@@ -10,23 +10,12 @@ type RankData = NonNullable<Awaited<ReturnType<typeof getRankInfo>>["result"]>;
  * 专业排名页：成绩册裁切页布局
  */
 export function RankScreen() {
-  const {
-    data,
-    isPending,
-    isError,
-    error,
-    isFetching,
-    isRefetching,
-    refresh,
-    isGated,
-    gatedReason,
-  } = useJiaowuQuery({
-    resource: "rank",
-    requireAuth: true,
-    queryFn: getRankInfo,
-  });
-
-  const hasData = !!data;
+  const { data, isPending, isError, error, isFetching, refresh, isGated, gatedReason } =
+    useJiaowuQuery({
+      resource: "rank",
+      requireAuth: true,
+      queryFn: getRankInfo,
+    });
 
   return (
     <JiaowuPageShell
@@ -39,9 +28,8 @@ export function RankScreen() {
       empty={data === null}
       emptyText="暂无排名数据"
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
     >
       {data ? <RankTranscriptCard data={data} /> : null}
     </JiaowuPageShell>

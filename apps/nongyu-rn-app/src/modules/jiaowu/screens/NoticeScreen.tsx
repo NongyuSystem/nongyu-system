@@ -12,7 +12,7 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function NoticeScreen() {
   const styles = useStyles();
-  const { data, isPending, isError, error, isFetching, isRefetching, refresh } = useJiaowuQuery({
+  const { data, isPending, isError, error, isFetching, refresh } = useJiaowuQuery({
     resource: "notice",
     requireAuth: false,
     queryFn: getTeachingNoticeInfo,
@@ -33,9 +33,8 @@ export function NoticeScreen() {
       empty={(!!data && list.length === 0) || noSearchHit}
       emptyText={noSearchHit ? "未找到相关结果" : "暂无教学通知"}
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
       search={
         hasData
           ? {

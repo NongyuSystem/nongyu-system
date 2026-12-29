@@ -12,26 +12,16 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function PlanScreen() {
   const styles = useStyles();
-  const {
-    data,
-    isPending,
-    isError,
-    error,
-    isFetching,
-    isRefetching,
-    refresh,
-    isGated,
-    gatedReason,
-  } = useJiaowuQuery({
-    resource: "plan",
-    requireAuth: true,
-    queryFn: getPlanInfo,
-  });
+  const { data, isPending, isError, error, isFetching, refresh, isGated, gatedReason } =
+    useJiaowuQuery({
+      resource: "plan",
+      requireAuth: true,
+      queryFn: getPlanInfo,
+    });
   const { draft, setDraft, query, searching } = useDeferredLocalSearch();
 
   const courses = data?.courses ?? [];
   const hasCourses = courses.length > 0;
-  const hasData = !!data;
   const filtered = courses.filter((course) =>
     matchSearchQuery(query, course.courseName, course.courseCode, course.courseType),
   );
@@ -48,9 +38,8 @@ export function PlanScreen() {
       empty={data === null || (!!data && courses.length === 0)}
       emptyText="暂无培养方案"
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
       search={
         hasCourses
           ? {

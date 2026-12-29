@@ -8,6 +8,8 @@ type KvStore = {
   getString: (key: string) => string | undefined;
   set: (key: string, value: string) => void;
   delete: (key: string) => void;
+  /** 全量键列表（按前缀批量清理时用，如登出清教务缓存） */
+  getAllKeys: () => string[];
 };
 
 function createMemoryStore(): KvStore {
@@ -20,6 +22,7 @@ function createMemoryStore(): KvStore {
     delete: (key) => {
       map.delete(key);
     },
+    getAllKeys: () => Array.from(map.keys()),
   };
 }
 
@@ -33,6 +36,7 @@ function createMmkvStore(): KvStore {
     delete: (key) => {
       mmkv.delete(key);
     },
+    getAllKeys: () => mmkv.getAllKeys(),
   };
 }
 

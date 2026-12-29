@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { JiaowuLoginForm } from "@/modules/jiaowu/components/JiaowuLoginForm";
 import { clearJiaowuSessionExpired } from "@/modules/jiaowu/auth/sessionExpiredStore";
@@ -23,7 +22,6 @@ export function JiaowuReauthScreen() {
   const styles = useStyles();
   const t = useThemeTokens();
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
 
   // 过期后本地备份的 ASP Cookie 已不可用，清掉避免下次冷启动又拿着死会话
   useEffect(() => {
@@ -32,8 +30,8 @@ export function JiaowuReauthScreen() {
 
   const handleSuccess = () => {
     clearJiaowuSessionExpired();
-    // 重新登录成功后让教务相关查询全部重取
-    void queryClient.invalidateQueries({ queryKey: ["jiaowu"] });
+    // 教务数据只在「无缓存」或用户主动刷新时抓取：重登成功不再 invalidate 全量重取。
+    // 会话过期前失败的查询本身没有数据，重新挂载时会照常抓取一次。
     if (router.canGoBack()) {
       router.back();
       return;

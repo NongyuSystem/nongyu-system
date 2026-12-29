@@ -15,6 +15,7 @@ import { useCourseUiStore } from "@/modules/course/store/courseUiStore";
 import { clearWidgetSchedule } from "@/modules/course/widget/writeWidgetSchedule";
 import { useSessionStore } from "@/stores/session";
 import { personalInfoToSessionProfile } from "@/modules/jiaowu/auth/personalInfoMap";
+import { clearAllJiaowuCache } from "@/modules/jiaowu/data/jiaowuCacheStore";
 import { invalidateNongyuAgent } from "@/agent/agent";
 import { clearAgentChatSessions } from "@/agent/session";
 import {
@@ -178,12 +179,19 @@ async function finalizeJiaowuLogin(input: {
   bridgeSetLoginData(profile.studentId, savePassword ? trimmedPwd : storedPassword);
   persistCurrentAspCookie();
 
+  // 换号登录（未登出直接换账号）：旧学号的成绩 / 排名等属于个人数据，不能留在本机
+  const previousStudentId = useSessionStore.getState().profile?.studentId;
+  if (previousStudentId && previousStudentId !== profile.studentId) {
+    clearAllJiaowuCache();
+  }
+
   saveSessionSnapshot(JSON.stringify(profile), token, role);
   useSessionStore.getState().setSession({ profile, token, role });
 
   if (queryClient) {
-    await queryClient.invalidateQueries({ queryKey: ["jiaowu"] });
-    // 预热课表 Query：有本地则只读本地，无本地才打教务并落盘
+    // 注意：教务数据只在「无缓存」或用户主动刷新时抓取，登录/重登成功**不**做全量重取。
+    // 曾用 invalidateQueries(['jiaowu']) 让七个子页自动重拉，与手动刷新策略冲突，已移除。
+    // 课表预热保留（loadCourses 本地优先，只有真的没有本地课表才打教务网）。
     void queryClient.prefetchQuery({
       queryKey: ["jiaowu", "course", profile.studentId],
       staleTime: Number.POSITIVE_INFINITY,
@@ -226,6 +234,8 @@ export async function performJiaowuLogout(queryClient?: QueryClient): Promise<vo
     clearLocalCourseExt(studentId);
     clearAgentChatSessions(studentId);
   }
+  // 教务七大子页的持久化缓存（含公开的通知/竞赛）一并清空，换号不残留上一账号数据
+  clearAllJiaowuCache();
 
   await clearPersistedCourseBackground();
   useCourseUiStore.getState().setBackgroundUri(null);

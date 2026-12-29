@@ -12,21 +12,12 @@ import { createThemedStyles } from "@/theme/createThemedStyles";
  */
 export function ProgressScreen() {
   const styles = useStyles();
-  const {
-    data,
-    isPending,
-    isError,
-    error,
-    isFetching,
-    isRefetching,
-    refresh,
-    isGated,
-    gatedReason,
-  } = useJiaowuQuery({
-    resource: "progress",
-    requireAuth: true,
-    queryFn: getProgressInfo,
-  });
+  const { data, isPending, isError, error, isFetching, refresh, isGated, gatedReason } =
+    useJiaowuQuery({
+      resource: "progress",
+      requireAuth: true,
+      queryFn: getProgressInfo,
+    });
   const { draft, setDraft, query, searching } = useDeferredLocalSearch();
 
   const list = data ?? [];
@@ -45,9 +36,8 @@ export function ProgressScreen() {
       empty={(!!data && list.length === 0) || noSearchHit}
       emptyText={noSearchHit ? "未找到相关结果" : "暂无进度数据"}
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
       search={
         hasData
           ? {

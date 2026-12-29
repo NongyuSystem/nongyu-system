@@ -23,9 +23,8 @@ export function ExamScreen() {
       empty={empty}
       emptyText={exam.noSearchHit ? "未找到相关结果" : "暂无考试安排，请临近考试再来看吧"}
       onRetry={exam.refresh}
-      refreshing={exam.isRefetching}
+      refreshing={exam.isFetching}
       onRefresh={exam.refresh}
-      fetchingHint={exam.isFetching && exam.hasData && !exam.isRefetching}
       search={
         exam.hasData
           ? {

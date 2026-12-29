@@ -27,6 +27,7 @@ import { ScheduleListSheet } from "../components/ScheduleListSheet";
 import { SemesterStartPicker } from "../components/SemesterStartPicker";
 import { WeekPager, type EmptyCellTarget } from "../components/WeekPager";
 import { ExamSchedulePanel } from "@/modules/jiaowu/components/ExamSchedulePanel";
+import { useExamSchedule } from "@/modules/jiaowu/hooks/useExamSchedule";
 import { fetchAndPersistCourses, loadCourses } from "../data/courseRepository";
 import { lookupPeer } from "../data/courseShareRepository";
 import { AppApiError } from "@/api/appApiError";
@@ -124,6 +125,7 @@ export function CourseScreen() {
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnMount: false,
+    refetchOnReconnect: false,
     retry: 1,
     queryFn: async () => {
       const res = await loadCourses(studentId!);
@@ -133,6 +135,12 @@ export function CourseScreen() {
       return res.courses;
     },
   });
+
+  /**
+   * 课表 Tab 内嵌的考试安排（同一 query key 已由根组件的小组件同步宿主挂载，
+   * 这里只为了让顶栏刷新按钮能作用于「考试安排」面板，不额外产生请求）。
+   */
+  const exam = useExamSchedule();
 
   const forceRefresh = useCallback(async () => {
     if (!studentId) return;
@@ -210,6 +218,28 @@ export function CourseScreen() {
   }, [paneOverride, semesterFinished]);
 
   const showExamPane = semesterFinished && coursePane === "exam";
+
+  /** 当前面板是否刷新中：周视图看课表请求，考试面板看考试请求（含首次抓取） */
+  const paneRefreshing = showExamPane ? exam.isFetching : forceRefreshing;
+
+  /**
+   * 顶栏刷新（教务数据不再自动刷新，这里是课表 Tab 的主动入口）：
+   * - 考试面板：会话被门控时导向教务重登，否则直接重取考试安排（失败只 Toast，保留旧数据）；
+   * - 周视图：先确认，再重拉并覆盖本地课表。
+   */
+  const onPressHeaderRefresh = useCallback(() => {
+    if (showExamPane) {
+      if (exam.isGated) {
+        trackClick("course_reauth");
+        router.push("/jiaowu-reauth");
+        return;
+      }
+      trackClick("course_exam_refresh");
+      void exam.refresh();
+      return;
+    }
+    void onPressRefresh();
+  }, [exam.isGated, exam.refresh, onPressRefresh, showExamPane]);
 
   const switchToWeekPane = useCallback(() => {
     setPaneOverride(true);
@@ -669,6 +699,23 @@ export function CourseScreen() {
             </>
           ) : (
             <>
+              <Pressable
+                onPress={onPressHeaderRefresh}
+                disabled={!studentId || paneRefreshing}
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={showExamPane ? "刷新考试安排" : "刷新课表"}
+                accessibilityState={{
+                  disabled: !studentId || paneRefreshing,
+                  busy: paneRefreshing,
+                }}
+              >
+                {paneRefreshing ? (
+                  <ActivityIndicator size="small" color={t.color.brand} />
+                ) : (
+                  <Ionicons name="refresh" size={20} color={t.color.brand} />
+                )}
+              </Pressable>
               {semesterFinished ? (
                 <Pressable
                   onPress={showExamPane ? switchToWeekPane : switchToExamPane}
@@ -687,11 +734,7 @@ export function CourseScreen() {
                   accessibilityLabel="更多"
                   disabled={!studentId}
                 >
-                  {forceRefreshing ? (
-                    <ActivityIndicator size="small" color={t.color.brand} />
-                  ) : (
-                    <Ionicons name="ellipsis-horizontal" size={20} color={t.color.brand} />
-                  )}
+                  <Ionicons name="ellipsis-horizontal" size={20} color={t.color.brand} />
                 </Pressable>
               ) : null}
               <Pressable

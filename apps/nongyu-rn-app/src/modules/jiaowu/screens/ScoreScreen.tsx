@@ -161,9 +161,8 @@ export function ScoreScreen() {
       empty={(!!data && list.length === 0) || noSearchHit}
       emptyText={noSearchHit ? "未找到相关结果" : "暂无成绩"}
       onRetry={refresh}
-      refreshing={isRefetching}
+      refreshing={isFetching}
       onRefresh={refresh}
-      fetchingHint={isFetching && hasData && !isRefetching}
       search={
         hasData
           ? {
